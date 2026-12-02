@@ -3,6 +3,7 @@ package org.oriso.addonservice.manifest;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** What an add-on serves at {@code GET /.well-known/oriso-addon.json}. */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -19,9 +20,32 @@ public record AddonManifest(
     List<String> events,
     String health,
     String calendar,
-    String readme) {
+    String readme,
+    List<String> context) {
 
   public static final String CONTRACT_V1 = "oriso-addon/v1";
+
+  /** Context an add-on asks for: the client profile of the case a counsellor has open. */
+  public static final String CONTEXT_CLIENT_PROFILE = "client.profile";
+
+  public static final Set<String> KNOWN_CONTEXT = java.util.Set.of(CONTEXT_CLIENT_PROFILE);
+
+  public AddonManifest(
+      String name,
+      String version,
+      String contract,
+      String react,
+      List<App> apps,
+      String ui,
+      String settings,
+      List<Stat> stats,
+      String export,
+      List<String> events,
+      String health,
+      String calendar,
+      String readme) {
+    this(name, version, contract, react, apps, ui, settings, stats, export, events, health, calendar, readme, null);
+  }
 
   public boolean hasReadme() {
     return readme != null && !readme.isBlank();
@@ -39,12 +63,20 @@ public record AddonManifest(
     return events == null ? List.of() : events;
   }
 
+  public List<String> context() {
+    return context == null ? List.of() : context;
+  }
+
+  public boolean wantsClientProfile() {
+    return context().contains(CONTEXT_CLIENT_PROFILE);
+  }
+
   /** The same manifest with app icons as paths below {@code publicPath}, as the browser loads them. */
   public AddonManifest withPublicIcons(String publicPath) {
     String base = publicPath + "/" + name;
     var withIcons = apps().stream().map(app -> app.icon() == null ? app : app.withIcon(base + app.icon())).toList();
     return new AddonManifest(
-        name, version, contract, react, withIcons, ui, settings, stats, export, events, health, calendar, readme);
+        name, version, contract, react, withIcons, ui, settings, stats, export, events, health, calendar, readme, context);
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)

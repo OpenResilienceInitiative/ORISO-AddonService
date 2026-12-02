@@ -53,7 +53,8 @@ public record AddonProperties(
       @DefaultValue("60s") Duration cacheTtl,
       @DefaultValue("/users/event-notifications/addon") String notificationsPath,
       @DefaultValue("/users/addon-context") String contextPath,
-      @DefaultValue("30s") Duration contextCacheTtl) {}
+      @DefaultValue("30s") Duration contextCacheTtl,
+      @DefaultValue("/users/addon-context/client-profile") String clientProfilePath) {}
 
   /** The core TenantService: the DPA gate of a Träger. */
   public record TenantService(

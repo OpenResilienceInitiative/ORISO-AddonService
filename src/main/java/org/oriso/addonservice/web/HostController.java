@@ -63,8 +63,7 @@ public class HostController {
   public Map<String, Object> context(
       @AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) String subject) {
     HostToken token = HostToken.from(jwt).requireUser();
-    addonOf(token);
-    return context.context(token, subject);
+    return context.context(addonOf(token).manifest(), token, subject);
   }
 
   @GetMapping("/addons/host/settings")

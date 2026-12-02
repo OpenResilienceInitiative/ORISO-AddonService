@@ -11,7 +11,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.manifest.AddonManifest;
 import org.oriso.addonservice.security.Role;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,6 +27,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  */
 @Service
 public class ContextService {
+
+  private static final Logger log = LoggerFactory.getLogger(ContextService.class);
 
   public static final String SELF = "self";
   public static final String ASKER = "asker";
@@ -49,6 +54,61 @@ public class ContextService {
     String userId = subjectId(token, subject);
     Map<String, Object> context = read(userId, tenantId);
     return token.agencyId() == null ? context : withinAgency(context, token.agencyId());
+  }
+
+  /**
+   * The context, plus {@code clientProfile} when the add-on declares {@code client.profile} and
+   * the token is a counsellor's in a case: the registration data the counsellor's client profile
+   * shows for that session. Without the profile (older UserService, core not reachable) the rest
+   * of the context is still answered.
+   */
+  public Map<String, Object> context(AddonManifest manifest, HostToken token, String subject) {
+    Map<String, Object> context = context(token, subject);
+    if (!manifest.wantsClientProfile() || !isCounsellorCase(token) || !token.askerId().equals(subjectId(token, subject))) {
+      return context;
+    }
+    Map<String, Object> profile = clientProfile(token);
+    if (profile == null) {
+      return context;
+    }
+    var withProfile = new LinkedHashMap<>(context);
+    withProfile.put("clientProfile", profile);
+    return withProfile;
+  }
+
+  private static boolean isCounsellorCase(HostToken token) {
+    return token.roles().contains(Role.CONSULTANT)
+        && token.sessionId() != null
+        && token.askerId() != null
+        && !token.askerId().isBlank();
+  }
+
+  private Map<String, Object> clientProfile(HostToken token) {
+    long tenantId = token.requireTenant();
+    String key = "profile|" + tenantId + "|" + token.sessionId() + "|" + token.askerId();
+    Instant now = clock.instant();
+    Cached cached = cache.get(key);
+    if (cached != null && now.isBefore(cached.until())) {
+      return cached.context();
+    }
+    var uri =
+        UriComponentsBuilder.fromUri(properties.baseUrl())
+            .path(properties.clientProfilePath())
+            .queryParam("userId", token.askerId())
+            .queryParam("sessionId", token.sessionId())
+            .queryParam("tenantId", tenantId)
+            .encode()
+            .build()
+            .toUri();
+    Map<String, Object> profile;
+    try {
+      profile = core.get(uri, "Client profile of a session");
+    } catch (ResponseStatusException e) {
+      log.warn("Client profile of session {} left out of the context: {}", token.sessionId(), e.getStatusCode().value());
+      return null;
+    }
+    cache.put(key, new Cached(profile, now.plus(properties.contextCacheTtl())));
+    return profile;
   }
 
   /** The counsellors of a client, for notifications: id and the session they counsel the client in. */

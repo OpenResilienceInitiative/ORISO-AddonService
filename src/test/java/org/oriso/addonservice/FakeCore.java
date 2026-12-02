@@ -23,6 +23,10 @@ final class FakeCore implements AutoCloseable {
   final AtomicInteger gateRequests = new AtomicInteger();
   volatile int contextStatus = 200;
   volatile String contextBody = "{}";
+  final Map<String, String> lastClientProfileRequest = new ConcurrentHashMap<>();
+  final AtomicInteger clientProfileRequests = new AtomicInteger();
+  volatile int clientProfileStatus = 200;
+  volatile String clientProfileBody = "{}";
   private final HttpServer server;
 
   FakeCore() throws IOException {
@@ -30,6 +34,7 @@ final class FakeCore implements AutoCloseable {
     server.createContext("/token", this::token);
     server.createContext("/users/event-notifications/addon", this::notification);
     server.createContext("/users/addon-context", this::context);
+    server.createContext("/users/addon-context/client-profile", this::clientProfile);
     server.createContext("/tenantadmin/", this::gate);
     server.start();
   }
@@ -56,6 +61,13 @@ final class FakeCore implements AutoCloseable {
     lastContextRequest.put("uri", exchange.getRequestURI().toString());
     lastContextRequest.put("authorization", exchange.getRequestHeaders().getFirst("Authorization"));
     reply(exchange, contextStatus, contextBody);
+  }
+
+  private void clientProfile(HttpExchange exchange) throws IOException {
+    clientProfileRequests.incrementAndGet();
+    lastClientProfileRequest.put("uri", exchange.getRequestURI().toString());
+    lastClientProfileRequest.put("authorization", exchange.getRequestHeaders().getFirst("Authorization"));
+    reply(exchange, clientProfileStatus, clientProfileBody);
   }
 
   private void gate(HttpExchange exchange) throws IOException {

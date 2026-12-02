@@ -29,7 +29,7 @@ discovered by the platform and enabled per Träger. Design: ADR-031 (draft,
 | `POST /host/notifications` | add-on backends | Notification to the token's user or the session's client, delivered by UserService |
 | `POST /host/audit` | add-on backends | Append-only audit entry |
 | `GET /host/gates` | add-on backends | Core gates for the token's Träger: today the DPA gate (`status`, `signed`, `newCounsellingAllowed`, `renewalGraceActive`, `signingDeadlineAt`); the add-on decides what a closed gate means for it |
-| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency |
+| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency; with the manifest's `context: ["client.profile"]`, also the client profile of a counsellor's case |
 
 ingress-nginx rewrites `/service/addons/...` to `/addons/...`, like the other services.
 
@@ -143,6 +143,24 @@ session in the token, that session; one notification each, without the caller. A
 (`/tenantadmin/{id}/dpa/gate`) and UserService (`/users/addon-context`) with the technical client
 token and cache the answers briefly (`addons.tenant-service.cache-ttl`, `addons.user-service.context-cache-ttl`).
 
+**Client profile in `GET /host/context`**: an add-on that lists `client.profile` in the manifest's
+`context` gets `clientProfile` when the token is a counsellor's with a session and client (the
+AddonService checked the counsellor's access to the session when it issued the token) and the
+subject is that client. It holds what the counsellor's client profile in ORISO shows for that
+session, read from UserService (`/users/addon-context/client-profile`):
+
+```json
+{"clientProfile": {"sessionId": 42, "username": "ratsuchend-42", "displayName": null,
+  "consultingType": 1, "topic": {"id": 7, "name": "Alkohol"}, "postcode": null, "age": "3", "state": "10"}}
+```
+
+`age` and `state` are the stored registration codes; read them with `consultingType` like the web
+app does (`0`: addiction age groups, otherwise U25 ages and German states). `postcode` is set only
+for consulting type `0`, where the profile shows it. Empty values are `null`. No e-mail address and
+no other account data. Without the opt-in, outside a counsellor's case, or when UserService has no
+answer (older version, not reachable), `clientProfile` is missing and the rest of the context is
+answered as before.
+
 ## Lifecycle events
 
 With `ADDONS_LIFECYCLE_ENABLED=true` and `SPRING_RABBITMQ_*` set, the AddonService binds a durable
@@ -234,6 +252,10 @@ passes the Markdown on unrendered; the admin UI sanitizes it.
 `slot` must be one of the app's `slots`, `url` an absolute `https` URL on a host in
 `addons.readme.allowed-hosts` like `readme`, `caption` an optional localized text. Otherwise the
 manifest is invalid. The browser of the admin loads the images directly from that host.
+
+`context` (optional) lists the personal context the add-on needs beyond sessions and
+counsellors. Known today: `client.profile` (see Host API). Unknown entries make the manifest
+invalid, so an add-on only gets personal data it asked for and an admin can see it in the manifest.
 
 `icon` (optional, per app) is a monochrome SVG below `/ui/` (ending in `.svg`, no `..`, at most
 200 characters), served by the add-on and exposed in the registry and admin output as
