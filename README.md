@@ -253,6 +253,12 @@ Slots and who sees them:
 | `admin.page` | `tenant-admin`, `single-tenant-admin`, `agency-admin`, `restricted-agency-admin` |
 | `registration.agency-finder` | visitors without an account (never in `/registry`) |
 
+Apps on their own page and in the side panel of a case get their own location in the browser URL
+and history (props `location` and `navigateApp`, `/addons/<addon>/<app>/<path>` or
+`addonPath=<path>`): back goes one view back, a reload keeps the view, and the navigation entry
+leads to the app's main page. Details in
+[contract-v1-location-and-history.md](docs/contract-v1-location-and-history.md).
+
 ## Configuration
 
 | Variable | Default | |
