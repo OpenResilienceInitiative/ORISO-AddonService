@@ -117,6 +117,7 @@ contains:
 ```json
 {"id":"…","type":"user.registered","occurredAt":"…","tenantId":1,"userId":"…","registrationRef":"…"}
 {"id":"…","type":"session.interaction","occurredAt":"…","tenantId":1,"sessionId":16,"agencyId":10,"consultantId":"…","interactionType":"message"}
+{"id":"…","type":"session.interaction","occurredAt":"…","tenantId":1,"sessionId":16,"agencyId":10,"consultantId":"…","interactionType":"appointment","durationMinutes":50,"appointmentKind":"onsite"}
 ```
 
 - `user.registered`: `userId` is required; `registrationRef` is optional (absent when the
@@ -124,4 +125,9 @@ contains:
 - `session.interaction`: `sessionId` is required; `interactionType` is one of `message`, `call`,
   `video_call`, `appointment` (named `interactionType` because `type` is the event type). No content
   of the interaction is ever sent.
+- `session.interaction` with `interactionType` `appointment` (one per ended scheduled 1:1
+  appointment, `occurredAt` = its start) may also carry `durationMinutes` (planned length in whole
+  minutes, 1 to 1440) and `appointmentKind` (`onsite`, `video`, `phone` or `chat`; absent when the
+  appointment has no kind). Both are optional; an invalid value is left out and the event is still
+  delivered. Other interaction types never carry them.
 - Events that break these rules are logged and dropped.

@@ -195,6 +195,36 @@ class LifecycleIntegrationTest {
     assertThat(events.accept(interaction.replace("ev-i", "ev-k").replace("\"sessionId\":16,", ""))).isZero();
   }
 
+  @Test
+  void forwardsTheDurationAndKindOfAnAppointmentOnly() throws Exception {
+    String appointment =
+        """
+        {"id":"ev-a","type":"session.interaction","occurredAt":"2026-11-17T10:00:00Z","tenantId":1,
+         "sessionId":16,"agencyId":10,"consultantId":"consultant-1","interactionType":"appointment",
+         "durationMinutes":50,"appointmentKind":"onsite"}
+        """;
+    assertThat(events.accept(appointment)).isEqualTo(1);
+    assertThat(events.accept(appointment.replace("ev-a", "ev-b").replace("50", "1441").replace("onsite", "fax"))).isEqualTo(1);
+    assertThat(events.accept(appointment.replace("ev-a", "ev-c").replace("50", "\"50\"").replace("onsite", "chat"))).isEqualTo(1);
+    assertThat(events.accept(appointment.replace("ev-a", "ev-d").replace("50", "0").replace("onsite", "video"))).isEqualTo(1);
+    assertThat(events.accept(appointment.replace("ev-a", "ev-e").replace("\"appointment\"", "\"message\""))).isEqualTo(1);
+    assertThat(dispatcher.dispatch()).isEqualTo(5);
+
+    var bodies = FINDER.events.stream().map(request -> json.readTree(request.get("body"))).toList();
+    String base =
+        """
+        "id":"%s","type":"session.interaction","occurredAt":"2026-11-17T10:00:00Z","tenantId":1,
+        "sessionId":16,"agencyId":10,"consultantId":"consultant-1","interactionType":"%s"
+        """;
+    assertThat(bodies)
+        .containsExactlyInAnyOrder(
+            json.readTree("{" + base.formatted("ev-a", "appointment") + ",\"durationMinutes\":50,\"appointmentKind\":\"onsite\"}"),
+            json.readTree("{" + base.formatted("ev-b", "appointment") + "}"),
+            json.readTree("{" + base.formatted("ev-c", "appointment") + ",\"appointmentKind\":\"chat\"}"),
+            json.readTree("{" + base.formatted("ev-d", "appointment") + ",\"appointmentKind\":\"video\"}"),
+            json.readTree("{" + base.formatted("ev-e", "message") + "}"));
+  }
+
   /** A clock the test moves. */
   static final class MutableClock extends java.time.Clock {
     private volatile Instant now;
