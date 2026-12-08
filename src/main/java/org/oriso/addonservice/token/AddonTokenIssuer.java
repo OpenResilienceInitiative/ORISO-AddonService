@@ -87,6 +87,27 @@ public class AddonTokenIssuer {
     return sign(baseClaims(addon, "addonservice").claim("roles", List.of(SERVICE_ROLE)).claim("tenantId", tenantId));
   }
 
+  /**
+   * Service token for delivering one lifecycle event that concerns a counsellor in a session: it
+   * also names the event, session, agency and counsellor, so the add-on can notify exactly that
+   * counsellor about exactly that event.
+   */
+  public String issueForEvent(String addon, long tenantId, EventScope scope) {
+    var claims =
+        baseClaims(addon, "addonservice")
+            .claim("roles", List.of(SERVICE_ROLE))
+            .claim("tenantId", tenantId)
+            .claim("eventId", scope.eventId())
+            .claim("sessionId", scope.sessionId())
+            .claim("consultantId", scope.consultantId());
+    if (scope.agencyId() != null) {
+      claims.claim("agencyId", scope.agencyId());
+    }
+    return sign(claims);
+  }
+
+  public record EventScope(String eventId, long sessionId, Long agencyId, String consultantId) {}
+
   /** Token for a visitor without an account during registration: no subject, no user claims. */
   public String issueAnonymous(String addon, long tenantId) {
     Instant now = clock.instant();

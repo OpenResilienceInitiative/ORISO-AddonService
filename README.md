@@ -26,7 +26,7 @@ discovered by the platform and enabled per Träger. Design: ADR-031 (draft,
 | `GET /admin/audit?tenantId=&addon=&from=&to=&page=&size=` | admins | Audit entries of add-ons, newest first (see below) |
 | `GET /calendar?from=&to=` | logged-in users | Calendar entries of the caller's add-ons (see below) |
 | `GET /host/settings` | add-on backends | Effective settings (defaults, Träger, agency) for the add-on, Träger and agency of the add-on token |
-| `POST /host/notifications` | add-on backends | Notification to the token's user or the session's client, delivered by UserService |
+| `POST /host/notifications` | add-on backends | Notification to the token's user, the session's client, the client's counsellors or the counsellor of a lifecycle event, delivered by UserService |
 | `POST /host/audit` | add-on backends | Append-only audit entry |
 | `GET /host/gates` | add-on backends | Core gates for the token's Träger: today the DPA gate (`status`, `signed`, `newCounsellingAllowed`, `renewalGraceActive`, `signingDeadlineAt`); the add-on decides what a closed gate means for it |
 | `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency |
@@ -139,6 +139,17 @@ own token, or a counsellor's token with a verified session), within the token's 
 session in the token, that session; one notification each, without the caller. Answers
 `202 {"ids": [...]}`. Needs a slot counsellors can open.
 
+**`recipient: "event-consultant"`** (notifications): only with the token of a `session.interaction`
+delivery that names a counsellor (see Lifecycle events); every other token gets 403, and such a
+token can use no other recipient (403). Notifies exactly the token's `consultantId`, with a slot
+counsellors can open and, for session slots, the token's `sessionId`. Before sending, the
+AddonService checks with UserService (`/users/addon-context` of the counsellor, technical client,
+cached for `addons.user-service.context-cache-ttl`) that the counsellor is still assigned to that
+session in the token's Träger and agency: `422` otherwise. At most one notification per event and
+add-on (column `notified_at` of `addon_event_delivery`): a second call for the same event answers
+`409`, also with a new token of a redelivery. If UserService fails (502), the event can be
+notified again. Answers `202 {"id": ...}`.
+
 **`GET /host/gates`** and **`GET /host/context`** read the TenantService
 (`/tenantadmin/{id}/dpa/gate`) and UserService (`/users/addon-context`) with the technical client
 token and cache the answers briefly (`addons.tenant-service.cache-ttl`, `addons.user-service.context-cache-ttl`).
@@ -149,7 +160,10 @@ With `ADDONS_LIFECYCLE_ENABLED=true` and `SPRING_RABBITMQ_*` set, the AddonServi
 queue (`addons.lifecycle.queue`, default `addonservice.lifecycle`) to the core's topic exchange
 `oriso.lifecycle` for `user.deleted`, `session.deleted`, `user.registered` and `session.interaction`. Each event is stored once per add-on
 that lists its type in the manifest's `events` (table `addon_event_delivery`) and delivered as
-`POST <add-on>/events` with a service token (role `addon-service`, the event's `tenantId`). A 2xx
+`POST <add-on>/events` with a service token (role `addon-service`, the event's `tenantId`). For
+`session.interaction` with a `consultantId`, the token is event-scoped: it also carries `eventId`,
+`sessionId`, `agencyId` and `consultantId`, so the add-on can notify that counsellor once (recipient
+`event-consultant`, see Host API). A 2xx
 answer ends it; otherwise it is retried with growing pauses (30 s doubling, at most 6 h) and given up
 with an error log after 7 days. Handlers must be idempotent and accept unknown ids.
 

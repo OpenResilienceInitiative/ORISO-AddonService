@@ -125,3 +125,7 @@ contains:
   `video_call`, `appointment` (named `interactionType` because `type` is the event type). No content
   of the interaction is ever sent.
 - Events that break these rules are logged and dropped.
+- A `session.interaction` with a `consultantId` is delivered with an event-scoped service token
+  (`eventId`, `sessionId`, `agencyId`, `consultantId`); with it the add-on may notify that
+  counsellor once (recipient `event-consultant`, see
+  [contract-v1-notifications-audit-calendar.md](contract-v1-notifications-audit-calendar.md), 1.1).

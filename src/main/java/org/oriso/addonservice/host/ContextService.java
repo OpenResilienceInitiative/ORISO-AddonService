@@ -82,6 +82,31 @@ public class ContextService {
     return counsellors;
   }
 
+  /**
+   * Whether the counsellor is (still) assigned to the session within the Träger and, if given, the
+   * agency. A counsellor UserService does not know in that Träger is not assigned.
+   */
+  public boolean isAssigned(String consultantId, long tenantId, long sessionId, Long agencyId) {
+    Map<String, Object> context;
+    try {
+      context = read(consultantId, tenantId);
+    } catch (ResponseStatusException e) {
+      if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
+        return false;
+      }
+      throw e;
+    }
+    if (!"consultant".equals(context.get("type"))) {
+      return false;
+    }
+    return maps(context.get("sessions")).stream()
+        .anyMatch(
+            session ->
+                Objects.equals(number(session.get("id")), sessionId)
+                    && consultantId.equals(String.valueOf(session.get("consultantId")))
+                    && (agencyId == null || Objects.equals(number(session.get("agencyId")), agencyId)));
+  }
+
   /** One of the client's own sessions within the Träger, or empty when it is not theirs. */
   public Optional<OwnSession> ownSession(String userId, long tenantId, long sessionId) {
     Map<String, Object> context;

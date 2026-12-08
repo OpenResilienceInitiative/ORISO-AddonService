@@ -1,12 +1,17 @@
 package org.oriso.addonservice.host;
 
 import java.net.http.HttpClient;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.lifecycle.EventDeliveryRepository;
 import org.oriso.addonservice.manifest.AddonManifest;
 import org.oriso.addonservice.manifest.Slot;
 import org.oriso.addonservice.registry.RegisteredAddon;
@@ -25,8 +30,10 @@ import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * Notifications from add-ons. An add-on can only address the user of its token or, for a
- * counsellor in a session, that session's client; UserService decides how they are delivered.
+ * Notifications from add-ons. An add-on can only address the user of its token, for a counsellor
+ * in a session that session's client, the counsellors of the token's client, or, with the token
+ * of a lifecycle event delivery, the counsellor that event names; UserService decides how they
+ * are delivered.
  */
 @Service
 public class NotificationService {
@@ -34,6 +41,8 @@ public class NotificationService {
   public static final String SELF = "self";
   public static final String ASKER = "asker";
   public static final String COUNSELLORS = "counsellors";
+  public static final String EVENT_CONSULTANT = "event-consultant";
+  private static final Set<String> RECIPIENTS = Set.of(SELF, ASKER, COUNSELLORS, EVENT_CONSULTANT);
 
   private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
@@ -43,12 +52,16 @@ public class NotificationService {
   private final TechnicalClientToken technicalToken;
   private final VisibilityService visibility;
   private final ContextService context;
+  private final EventDeliveryRepository deliveries;
+  private final Clock clock;
 
   public NotificationService(
       AddonProperties properties,
       TechnicalClientToken technicalToken,
       VisibilityService visibility,
-      ContextService context) {
+      ContextService context,
+      EventDeliveryRepository deliveries,
+      Clock clock) {
     var requestFactory =
         new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(TIMEOUT).build());
     requestFactory.setReadTimeout(TIMEOUT);
@@ -61,6 +74,8 @@ public class NotificationService {
     this.technicalToken = technicalToken;
     this.visibility = visibility;
     this.context = context;
+    this.deliveries = deliveries;
+    this.clock = clock;
   }
 
   /**
@@ -70,10 +85,8 @@ public class NotificationService {
   public Object send(RegisteredAddon addon, HostToken token, NotificationRequest request) {
     long tenantId = token.requireTenant();
     var problems = new ArrayList<String>();
-    if (!SELF.equals(request.recipient())
-        && !ASKER.equals(request.recipient())
-        && !COUNSELLORS.equals(request.recipient())) {
-      problems.add("recipient must be 'self', 'asker' or 'counsellors'");
+    if (!RECIPIENTS.contains(request.recipient())) {
+      problems.add("recipient must be 'self', 'asker', 'counsellors' or 'event-consultant'");
     }
     problems.addAll(LocalizedText.problems("title", request.title(), 120));
     problems.addAll(LocalizedText.problems("text", request.text(), 500));
@@ -87,6 +100,12 @@ public class NotificationService {
     if (!problems.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.join("; ", problems));
     }
+    if (EVENT_CONSULTANT.equals(request.recipient()) && !token.isEventScoped()) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the token of a lifecycle event can notify its counsellor");
+    }
+    if (!EVENT_CONSULTANT.equals(request.recipient()) && token.isService()) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "A service token can only notify the counsellor of its event");
+    }
 
     AddonManifest.App app = requireApp(addon, request.appId());
     if (!app.slots().contains(slot)) {
@@ -94,6 +113,9 @@ public class NotificationService {
     }
     if (COUNSELLORS.equals(request.recipient())) {
       return sendToCounsellors(addon, token, request, app, slot, tenantId);
+    }
+    if (EVENT_CONSULTANT.equals(request.recipient())) {
+      return sendToEventConsultant(addon, token, request, app, slot, tenantId);
     }
     String recipientId = recipient(token, request.recipient());
     List<String> recipientRoles = ASKER.equals(request.recipient()) ? List.of(Role.ASKER) : token.roles();
@@ -155,6 +177,48 @@ public class NotificationService {
       ids.add(deliver(addon.name(), payload));
     }
     return ids;
+  }
+
+  /**
+   * The counsellor named by the token of a lifecycle event delivery, if still assigned to the
+   * event's session; at most once per event and add-on.
+   */
+  private Object sendToEventConsultant(
+      RegisteredAddon addon,
+      HostToken token,
+      NotificationRequest request,
+      AddonManifest.App app,
+      String slot,
+      long tenantId) {
+    if (!Slot.fromId(slot).map(s -> s.isVisibleTo(List.of(Role.CONSULTANT))).orElse(false)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Counsellors cannot open slot '" + slot + "'");
+    }
+    if (!context.isAssigned(token.consultantId(), tenantId, token.sessionId(), token.agencyId())) {
+      throw new ResponseStatusException(
+          HttpStatus.UNPROCESSABLE_CONTENT, "The counsellor of the event is no longer assigned to its session");
+    }
+    // Millisecond precision, so that the stored value compares equal when the claim is released.
+    Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    if (deliveries.markNotified(token.eventId(), addon.name(), now) == 0) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "The counsellor of this event has already been notified");
+    }
+    var payload = new LinkedHashMap<String, Object>();
+    payload.put("userId", token.consultantId());
+    payload.put("tenantId", tenantId);
+    payload.put("addon", addon.name());
+    payload.put("appId", app.id());
+    payload.put("slot", slot);
+    payload.put("sessionId", requiresSession(slot) ? token.sessionId() : null);
+    payload.put("important", Boolean.TRUE.equals(request.important()));
+    payload.put("title", request.title());
+    payload.put("text", request.text());
+    visibility.evict(token.consultantId(), addon.name());
+    try {
+      return deliver(addon.name(), payload);
+    } catch (ResponseStatusException e) {
+      deliveries.unmarkNotified(token.eventId(), addon.name(), now);
+      throw e;
+    }
   }
 
   public static AddonManifest.App requireApp(RegisteredAddon addon, String appId) {

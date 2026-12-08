@@ -312,3 +312,14 @@ databaseChangeLog:
             sql: >-
               UPDATE addon_enablement SET mode = CASE WHEN enabled = TRUE THEN 'ON' ELSE 'OFF' END
               WHERE agency_id IS NULL
+  - changeSet:
+      id: 007-addon-event-delivery-notified
+      author: addonservice
+      changes:
+        # Set when an add-on notified the counsellor of the event: at most one notification per event and add-on.
+        - addColumn:
+            tableName: addon_event_delivery
+            columns:
+              - column:
+                  name: notified_at
+                  type: TIMESTAMP(6)

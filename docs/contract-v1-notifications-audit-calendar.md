@@ -28,11 +28,11 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
 }
 ```
 
-- `recipient`: `"self"` (the token's `sub`) or `"asker"` (the token's `askerId`, only present when a counsellor acts in a session they may access). Nothing else in v1, so an add-on can never address arbitrary users.
+- `recipient`: `"self"` (the token's `sub`), `"asker"` (the token's `askerId`, only present when a counsellor acts in a session they may access), `"counsellors"` (the counsellors of the token's client, see the README) or `"event-consultant"` (see 1.1). An add-on can never address arbitrary users.
 - `title`, `text`: per locale; `de` is required, the core falls back to `de`. Plain text, max 120 / 500 characters.
 - `important`: the only delivery hint. The core decides channels from the recipient's own notification preferences.
 - `appId`, `target.slot`: where a click leads. `target.slot` must be one of the app's slots that the recipient can open (`asker` counts as role `user`). The AddonService adds `addon` (its name) and, for the session slots (`consultant.session`, `consultant.session-menu`, `consultant.asker-profile`, `asker.session-menu`), the `sessionId` from the token (400 if the token has none).
-- Response `202` with `{ "id": "<notification id>" }`; `403` if the recipient is not allowed; `404` for an unknown app; `400` for an invalid body; `502` if UserService or Keycloak fails.
+- Response `202` with `{ "id": "<notification id>" }`; `403` if the recipient is not allowed; `404` for an unknown app; `400` for an invalid body; `409` / `422` for `event-consultant` (see 1.1); `502` if UserService or Keycloak fails.
 
 AddonService forwards to UserService:
 
@@ -58,6 +58,26 @@ The web app renders `ADDON_NOTIFICATION` with the payload's title and text in th
 - `asker.navigation` / `consultant.navigation`: route `/addons/<addon>/<appId>`
 - `consultant.session`: the case view of `sessionId` with `?addon=<addon>/<appId>`
 - `consultant.asker-profile`: the case view of `sessionId`
+
+### 1.1 The counsellor of a lifecycle event
+
+Some events concern a counsellor who is not using the add-on at that moment, for example an ended appointment (`session.interaction` with `interactionType` `appointment`). The add-on handles them with the service token of the delivery, which has no user, so `self`, `asker` and `counsellors` do not apply. For `session.interaction` events with a `consultantId` the delivery token is event-scoped:
+
+```json
+{ "iss": "oriso-addonservice", "aud": ["doku"], "sub": "addonservice", "exp": 120,
+  "roles": ["addon-service"], "tenantId": 1,
+  "eventId": "…", "sessionId": 16, "agencyId": 10, "consultantId": "…" }
+```
+
+With this token, and only with it, `recipient: "event-consultant"` notifies the token's `consultantId`:
+
+- `target.slot` must be a slot of the app that counsellors can open; for session slots the token's `sessionId` is passed on.
+- The AddonService checks with UserService (`/users/addon-context` of the counsellor, technical client, cached briefly) that the counsellor is still assigned to the token's session in its Träger and agency. Otherwise `422`, nothing is sent.
+- At most one notification per event and add-on: a second call for the same event id answers `409`, also with the new token of a redelivered event. When UserService fails (`502`), nothing counts as sent and the add-on may try again.
+- A user token, or a service token without event scope, gets `403` for `event-consultant`; an event-scoped token gets `403` for every other recipient.
+- Notifications may be delivered by e-mail: title and text should contain no names or other personal data of the client.
+
+Handlers should treat `400`, `403`, `409` and `422` as final and not fail the event because of them (the event would be redelivered).
 
 ## 2. Audit entries (write only)
 
