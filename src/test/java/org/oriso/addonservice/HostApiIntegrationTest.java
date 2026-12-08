@@ -165,6 +165,94 @@ class HostApiIntegrationTest {
     assertThat(CORE.lastNotification).isEmpty();
   }
 
+  private static String withActions(String notification, String actions) {
+    return notification.substring(0, notification.lastIndexOf('}')) + ", \"actions\": " + actions + " }";
+  }
+
+  private static final String DOCUMENT_ACTIONS =
+      """
+      [ { "label": { "de": "Ja, dokumentieren", "en": "Yes, document" },
+          "target": { "appId": "case-panel", "slot": "consultant.session",
+                      "params": { "reminder": "r-17", "answer": "yes" } } },
+        { "label": { "de": "Nein" },
+          "target": { "appId": "case-panel", "slot": "consultant.session" } } ]
+      """;
+
+  @Test
+  void forwardsTheActionsOfANotification() throws Exception {
+    String token = hostToken(CONSULTANT, null, 42L, "asker-7");
+    mvc.perform(
+            hostPost(
+                "/addons/host/notifications",
+                token,
+                withActions(notification("self", "case-panel", "consultant.session"), DOCUMENT_ACTIONS)))
+        .andExpect(status().isAccepted());
+
+    JsonNode actions = lastNotification().get("actions");
+    assertThat(actions).hasSize(2);
+    assertThat(actions.get(0).get("label").get("en").asString()).isEqualTo("Yes, document");
+    assertThat(actions.get(0).get("target").get("appId").asString()).isEqualTo("case-panel");
+    assertThat(actions.get(0).get("target").get("slot").asString()).isEqualTo("consultant.session");
+    assertThat(actions.get(0).get("target").get("params").get("reminder").asString()).isEqualTo("r-17");
+    assertThat(actions.get(0).get("target").get("params").get("answer").asString()).isEqualTo("yes");
+    assertThat(actions.get(1).get("target").get("params").isEmpty()).isTrue();
+  }
+
+  @Test
+  void sendsNoActionsWhenTheAddonGivesNone() throws Exception {
+    String token = hostToken(ASKER, null, null, null);
+    mvc.perform(hostPost("/addons/host/notifications", token, notification("self", "client-page", "asker.navigation")))
+        .andExpect(status().isAccepted());
+    assertThat(lastNotification().has("actions")).isFalse();
+  }
+
+  @Test
+  void addsTheSessionWhenOnlyAnActionNeedsIt() throws Exception {
+    String token = hostToken(ASKER, null, 42L, null);
+    String actions =
+        """
+        [ { "label": { "de": "Öffnen" }, "target": { "appId": "client-page", "slot": "asker.session-menu" } } ]
+        """;
+    mvc.perform(
+            hostPost(
+                "/addons/host/notifications",
+                token,
+                withActions(notification("self", "client-page", "asker.navigation"), actions)))
+        .andExpect(status().isAccepted());
+    assertThat(lastNotification().get("sessionId").asLong()).isEqualTo(42L);
+  }
+
+  @Test
+  void validatesTheActionsOfANotification() throws Exception {
+    String token = hostToken(CONSULTANT, null, 42L, "asker-7");
+    String base = notification("self", "case-panel", "consultant.session");
+    String unknownApp = DOCUMENT_ACTIONS.replaceFirst("\"appId\": \"case-panel\"", "\"appId\": \"other\"");
+    String clientSlot = DOCUMENT_ACTIONS.replaceFirst("\"appId\": \"case-panel\", \"slot\": \"consultant.session\"", "\"appId\": \"client-page\", \"slot\": \"asker.navigation\"");
+    String slotOfAnotherApp = DOCUMENT_ACTIONS.replaceFirst("\"slot\": \"consultant.session\"", "\"slot\": \"asker.navigation\"");
+    String personalData = DOCUMENT_ACTIONS.replace("\"r-17\"", "\"Erika Mustermann\"");
+    String longLabel = DOCUMENT_ACTIONS.replace("Ja, dokumentieren", "x".repeat(41));
+    String three = DOCUMENT_ACTIONS.replace("} } ]", "} }, " + DOCUMENT_ACTIONS.substring(DOCUMENT_ACTIONS.indexOf('[') + 1));
+    for (String actions : List.of(unknownApp, clientSlot, slotOfAnotherApp, personalData, longLabel, three)) {
+      mvc.perform(hostPost("/addons/host/notifications", token, withActions(base, actions)))
+          .andExpect(status().isBadRequest());
+    }
+    var refused = mvc.perform(hostPost("/addons/host/notifications", token, withActions(base, personalData))).andReturn();
+    assertThat(refused.getResolvedException()).hasMessageContaining("actions[0].target.params.reminder must match");
+
+    String withoutSession = hostToken(ASKER, null, null, null);
+    String sessionAction =
+        """
+        [ { "label": { "de": "Öffnen" }, "target": { "appId": "client-page", "slot": "asker.session-menu" } } ]
+        """;
+    mvc.perform(
+            hostPost(
+                "/addons/host/notifications",
+                withoutSession,
+                withActions(notification("self", "client-page", "asker.navigation"), sessionAction)))
+        .andExpect(status().isBadRequest());
+    assertThat(CORE.lastNotification).isEmpty();
+  }
+
   @Test
   void answersBadGatewayWhenUserServiceFails() throws Exception {
     CORE.notificationStatus = 500;

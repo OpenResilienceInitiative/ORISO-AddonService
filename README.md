@@ -132,7 +132,10 @@ locale with `de` required. `appId` must be an app of the add-on (404 otherwise) 
 passed on. The AddonService forwards to UserService `POST /users/event-notifications/addon`
 with a Keycloak client-credentials token of the backend-technical client (cached until 30 s
 before it expires) and answers `202 {"id": ...}` with UserService's id, or 502 if UserService
-or Keycloak fails.
+or Keycloak fails. Optional `actions` (at most 2) are buttons with their own `label` (per locale,
+`de` required, max 40) and `target` (`appId`, `slot` with the same rules, optional `params`: at
+most 5 ids, keys `^[a-z][a-zA-Z0-9]{0,31}$`, values `^[A-Za-z0-9._:-]{1,64}$`); params end up in
+the recipient's feed in plain text, so never put personal data in them. Details in the contract.
 
 **`recipient: "counsellors"`** (notifications): the counsellors of the token's client (a client's
 own token, or a counsellor's token with a verified session), within the token's agency and, with a

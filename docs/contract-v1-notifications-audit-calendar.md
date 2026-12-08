@@ -24,7 +24,13 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
   "important": true,
   "title": { "de": "Neues Tool freigegeben", "en": "New tool released" },
   "text": { "de": "Ihre Beraterin hat „Ausgangssituation und Ziele“ für Sie freigegeben." },
-  "target": { "slot": "asker.navigation" }
+  "target": { "slot": "asker.navigation" },
+  "actions": [
+    {
+      "label": { "de": "Ziele ansehen", "en": "View goals" },
+      "target": { "appId": "goals", "slot": "asker.navigation", "params": { "goal": "g-17" } }
+    }
+  ]
 }
 ```
 
@@ -32,6 +38,11 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
 - `title`, `text`: per locale; `de` is required, the core falls back to `de`. Plain text, max 120 / 500 characters.
 - `important`: the only delivery hint. The core decides channels from the recipient's own notification preferences.
 - `appId`, `target.slot`: where a click leads. `target.slot` must be one of the app's slots that the recipient can open (`asker` counts as role `user`). The AddonService adds `addon` (its name) and, for the session slots (`consultant.session`, `consultant.session-menu`, `consultant.asker-profile`, `asker.session-menu`), the `sessionId` from the token (400 if the token has none).
+- `actions` (optional, at most 2): buttons that replace the default button of the notification; the first is shown as primary, the second as secondary. Without actions the web app shows one button labelled with the app's title.
+  - `label`: plain text per locale, `de` required, max 40 characters.
+  - `target.appId`, `target.slot`: an app of the add-on and one of its slots, with the same rules as `appId` and `target.slot` above. If any action leads to a session slot, the token needs a `sessionId`, which is passed on for the whole notification.
+  - `target.params` (optional): at most 5 entries; keys match `^[a-z][a-zA-Z0-9]{0,31}$`, values are strings matching `^[A-Za-z0-9._:-]{1,64}$`. The web app passes them to the target app when the recipient clicks (see below). **Params are stored in the recipient's notification feed in plain text: send ids only, never personal data.**
+  - A click only navigates; the core makes no API call for it. The add-on must treat params as untrusted input (the recipient can edit the URL), check that the referenced object exists and belongs to the case, and tolerate the same params arriving twice.
 - Response `202` with `{ "id": "<notification id>" }`; `403` if the recipient is not allowed; `404` for an unknown app; `400` for an invalid body; `502` if UserService or Keycloak fails.
 
 AddonService forwards to UserService:
@@ -48,9 +59,14 @@ AddonService forwards to UserService:
   "sessionId": null,
   "important": true,
   "title": { "de": "..." },
-  "text": { "de": "..." }
+  "text": { "de": "..." },
+  "actions": [
+    { "label": { "de": "..." }, "target": { "appId": "goals", "slot": "asker.navigation", "params": { "goal": "g-17" } } }
+  ]
 }
 ```
+
+`actions` is only sent when the add-on gave some; `params` is then always an object (empty without params).
 
 UserService stores it as an Activity Timeline event of the new type `ADDON_NOTIFICATION` (family `system` unless a better existing family fits), payload = the fields above, and runs the same preference-driven delivery as other events (push and e-mail only if the recipient's settings allow it; `important: false` never sends e-mail). It never renders add-on text as HTML.
 
@@ -58,6 +74,8 @@ The web app renders `ADDON_NOTIFICATION` with the payload's title and text in th
 - `asker.navigation` / `consultant.navigation`: route `/addons/<addon>/<appId>`
 - `consultant.session`: the case view of `sessionId` with `?addon=<addon>/<appId>`
 - `consultant.asker-profile`: the case view of `sessionId`
+
+Each action button leads to its own target the same way and adds the params as `addonParams=<URL-encoded k=v pairs>` to the URL (for the navigation slots on `/addons/<addon>/<appId>`). The host passes them to the mounted app as the prop `params` (an object of strings, empty without params) and removes `addonParams` from the URL once the app is mounted, so a reload does not repeat the action.
 
 ## 2. Audit entries (write only)
 
