@@ -40,6 +40,10 @@ public class LifecycleEvents {
           USER_REGISTERED, List.of("userId", "registrationRef"),
           SESSION_INTERACTION, List.of("sessionId", "agencyId", "consultantId", "interactionType"));
 
+  public static final Set<String> APPOINTMENT_KINDS = Set.of("onsite", "video", "phone", "chat");
+
+  private static final int MAX_APPOINTMENT_MINUTES = 1440;
+
   private static final int MAX_REGISTRATION_REF = 128;
 
   private static final List<String> ENVELOPE = List.of("id", "type", "occurredAt", "tenantId");
@@ -80,7 +84,7 @@ public class LifecycleEvents {
       log.warn("Dropped lifecycle event {} ({}): {}", id, type, problem);
       return 0;
     }
-    String payload = FIELDS.containsKey(type) ? narrowed(event, FIELDS.get(type)) : message;
+    String payload = FIELDS.containsKey(type) ? narrowed(id, type, event) : message;
     Long tenantId = event.hasNonNull("tenantId") && event.get("tenantId").canConvertToLong() ? event.get("tenantId").asLong() : null;
     int queued = 0;
     for (var addon : registry.all()) {
@@ -119,19 +123,43 @@ public class LifecycleEvents {
     return null;
   }
 
-  private String narrowed(JsonNode event, List<String> fields) {
+  private String narrowed(String id, String type, JsonNode event) {
     ObjectNode payload = json.createObjectNode();
     for (String field : ENVELOPE) {
       if (event.has(field)) {
         payload.set(field, event.get(field));
       }
     }
-    for (String field : fields) {
+    for (String field : FIELDS.get(type)) {
       if (event.has(field)) {
         payload.set(field, event.get(field));
       }
     }
+    if (SESSION_INTERACTION.equals(type) && "appointment".equals(text(event, "interactionType"))) {
+      addAppointmentDetails(id, event, payload);
+    }
     return json.writeValueAsString(payload);
+  }
+
+  /** Optional details of an appointment; an invalid value is left out, the event still goes out. */
+  private static void addAppointmentDetails(String id, JsonNode event, ObjectNode payload) {
+    JsonNode minutes = event.get("durationMinutes");
+    if (minutes != null && !minutes.isNull()) {
+      if (minutes.isIntegralNumber() && minutes.canConvertToInt()
+          && minutes.asInt() >= 1 && minutes.asInt() <= MAX_APPOINTMENT_MINUTES) {
+        payload.put("durationMinutes", minutes.asInt());
+      } else {
+        log.warn("Left out durationMinutes of lifecycle event {}: not 1 to {}", id, MAX_APPOINTMENT_MINUTES);
+      }
+    }
+    if (event.hasNonNull("appointmentKind")) {
+      String kind = text(event, "appointmentKind");
+      if (APPOINTMENT_KINDS.contains(kind)) {
+        payload.put("appointmentKind", kind);
+      } else {
+        log.warn("Left out appointmentKind of lifecycle event {}: not one of {}", id, APPOINTMENT_KINDS);
+      }
+    }
   }
 
   private static String text(JsonNode node, String field) {
