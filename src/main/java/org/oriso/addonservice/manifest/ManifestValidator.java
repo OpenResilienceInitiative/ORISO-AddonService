@@ -72,6 +72,13 @@ public final class ManifestValidator {
       if (app.slots().isEmpty()) {
         problems.add("app '" + app.id() + "' declares no slot");
       }
+      if (app.admin() != null
+          && !AddonManifest.App.PLATFORM.equals(app.admin())
+          && !AddonManifest.App.TENANT.equals(app.admin())) {
+        problems.add("app '" + app.id() + "' admin must be 'platform' or 'tenant'");
+      } else if (app.admin() != null && !Slot.ADMIN_SLOTS.containsAll(app.slots())) {
+        problems.add("app '" + app.id() + "' with admin must use only the slots 'admin.page' and 'admin.navigation'");
+      }
       for (var slot : app.slots()) {
         if (Slot.fromId(slot).isEmpty()) {
           problems.add("app '" + app.id() + "' uses unknown slot '" + slot + "'");

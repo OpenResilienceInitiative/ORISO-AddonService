@@ -50,10 +50,21 @@ public class AddonAccess {
     SessionContext session = sessionContext(caller, sessionHeader);
     Long agencyId =
         session != null && session.agencyId() != null ? session.agencyId() : agencyContext(caller, agencyHeader);
-    if (!enablement.isEnabled(name, caller.tenantId(), agencyId)) {
+    boolean platformRequest = session == null && agencyId == null && isPlatformEnabled(addon, caller);
+    if (!platformRequest && !enablement.isEnabled(name, caller.tenantId(), agencyId)) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Add-on not enabled");
     }
     return new Granted(addon, agencyId, session);
+  }
+
+  /**
+   * Whether a SuperAdmin may open the add-on's platform admin pages: the add-on declares one and
+   * is switched on globally. No Träger switch applies, the platform Träger 0 is not a Träger.
+   */
+  public boolean isPlatformEnabled(RegisteredAddon addon, Caller caller) {
+    return caller.isSuperAdmin()
+        && addon.manifest().hasPlatformApp()
+        && enablement.isGloballyEnabled(addon.name());
   }
 
   /** Parses and verifies the agency header; null when the request has no agency context. */

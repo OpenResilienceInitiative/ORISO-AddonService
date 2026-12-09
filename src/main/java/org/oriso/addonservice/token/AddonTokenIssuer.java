@@ -70,6 +70,9 @@ public class AddonTokenIssuer {
     if (caller.username() != null) {
       claims.claim("username", caller.username());
     }
+    if (caller.adminLevel() != null) {
+      claims.claim("adminLevel", caller.adminLevel());
+    }
     if (agencyId != null) {
       claims.claim("agencyId", agencyId);
     }

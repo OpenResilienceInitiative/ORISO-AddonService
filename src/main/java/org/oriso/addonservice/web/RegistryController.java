@@ -1,6 +1,7 @@
 package org.oriso.addonservice.web;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.oriso.addonservice.config.AddonProperties;
@@ -19,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * What the web app and ORISO-Admin load to know which add-on apps to show where: enablement in
- * the request's agency context, slots for the caller's role, then the state of dynamic apps.
+ * the request's agency context (for platform admin pages: the global switch, SuperAdmins only),
+ * slots for the caller's role, then the state of dynamic apps.
  */
 @RestController
 public class RegistryController {
@@ -44,20 +46,35 @@ public class RegistryController {
       @RequestHeader(value = AddonAccess.SESSION_HEADER, required = false) String sessionHeader) {
     Caller caller = Caller.from(jwt);
     AddonAccess.RegistryContext context = access.registryContext(caller, agencyHeader, sessionHeader);
+    Map<String, List<AddonManifest.App>> listable = new LinkedHashMap<>();
+    for (RegisteredAddon addon : registry.all()) {
+      boolean enabled = access.isEnabled(addon.name(), caller, context);
+      boolean platform = access.isPlatformEnabled(addon, caller);
+      List<AddonManifest.App> apps =
+          visibleApps(addon.manifest(), caller).stream()
+              .filter(app -> app.isPlatform() ? platform : enabled)
+              .toList();
+      if (!apps.isEmpty()) {
+        listable.put(addon.name(), apps);
+      }
+    }
     List<RegisteredAddon> enabled =
-        registry.all().stream()
-            .filter(addon -> access.isEnabled(addon.name(), caller, context))
-            .filter(addon -> !visibleApps(addon.manifest(), caller).isEmpty())
-            .toList();
+        registry.all().stream().filter(addon -> listable.containsKey(addon.name())).toList();
     List<RegisteredAddon> dynamic =
         enabled.stream()
-            .filter(addon -> visibleApps(addon.manifest(), caller).stream().anyMatch(AddonManifest.App::isDynamic))
+            .filter(addon -> listable.get(addon.name()).stream().anyMatch(AddonManifest.App::isDynamic))
             .toList();
     Map<String, Map<String, VisibleApp>> states =
         dynamic.isEmpty() ? Map.of() : visibility.visibleApps(caller, tokenContext(context), dynamic);
     List<AvailableAddon> available =
         enabled.stream()
-            .map(addon -> toAvailable(addon.manifest(), caller, states.getOrDefault(addon.name(), Map.of())))
+            .map(
+                addon ->
+                    toAvailable(
+                        addon.manifest(),
+                        listable.get(addon.name()),
+                        caller,
+                        states.getOrDefault(addon.name(), Map.of())))
             .filter(addon -> !addon.apps().isEmpty())
             .toList();
     return new Registry(AddonManifest.CONTRACT_V1, available);
@@ -79,10 +96,14 @@ public class RegistryController {
         .toList();
   }
 
-  private AvailableAddon toAvailable(AddonManifest manifest, Caller caller, Map<String, VisibleApp> dynamicStates) {
+  private AvailableAddon toAvailable(
+      AddonManifest manifest,
+      List<AddonManifest.App> listable,
+      Caller caller,
+      Map<String, VisibleApp> dynamicStates) {
     String base = publicPath + "/" + manifest.name();
     List<AvailableApp> apps =
-        visibleApps(manifest, caller).stream()
+        listable.stream()
             .filter(app -> !app.isDynamic() || dynamicStates.containsKey(app.id()))
             .map(
                 app ->

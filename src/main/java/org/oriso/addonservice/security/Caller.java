@@ -29,6 +29,23 @@ public record Caller(String userId, String username, Set<String> roles, Long ten
     return hasRole(Role.TENANT_ADMIN) && tenantId != null && tenantId == PLATFORM_TENANT_ID;
   }
 
+  /**
+   * The admin level for add-ons: {@code platform} for a SuperAdmin, {@code tenant} for the admins
+   * of a Träger, {@code agency} for agency admins; null for everyone else.
+   */
+  public String adminLevel() {
+    if (isSuperAdmin()) {
+      return "platform";
+    }
+    if (hasRole(Role.TENANT_ADMIN) || hasRole(Role.SINGLE_TENANT_ADMIN)) {
+      return "tenant";
+    }
+    if (hasRole(Role.AGENCY_ADMIN) || hasRole(Role.RESTRICTED_AGENCY_ADMIN)) {
+      return "agency";
+    }
+    return null;
+  }
+
   public boolean isAdminOfTenant(long tenant) {
     if (isSuperAdmin()) {
       return true;

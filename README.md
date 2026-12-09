@@ -50,6 +50,12 @@ an add-on (agency overrides, settings, statistics, README) answer 404 to the adm
 that do not see it. Switching to `TENANT` keeps whether the add-on is on; `PUT .../tenants/{id}`
 by a SuperAdmin outside `TENANT` sets `ON` (or keeps `ON_HIDDEN`) or `OFF`.
 
+**Platform admin pages:** an `admin.page` or `admin.navigation` app with `"admin": "platform"` (see Manifest) is for
+the whole platform, not for one Tr채ger. Only SuperAdmins see it, and the global switch alone
+decides: no mode for the platform Tr채ger 0 is needed. API calls of a SuperAdmin without agency or
+session context pass the gateway on the global switch when the add-on declares such an app.
+Everyone else, and every other app, still needs the Tr채ger switch.
+
 **Agency context:** when the web app sends `X-Oriso-Agency-Id`, the AddonService checks with
 UserService (`/users/data`, with the caller's token) that the caller belongs to that agency,
 applies the agency override and passes `agencyId` in the add-on token. A counsellor's agencies
@@ -64,7 +70,9 @@ the add-on token; for a client the session must be one of their own in their Tr�
 agency decides enablement and is passed as `agencyId`. Without access the request gets 403.
 
 **Token for add-ons** (RS256, audience = add-on name, 2 minutes): `sub`, `username`, `roles`,
-`tenantId`, `agencyId`, `sessionId` and `askerId` (if any). Cookies, the Keycloak token and
+`tenantId`, `agencyId`, `sessionId` and `askerId` (if any), and for admins `adminLevel`:
+`platform` (SuperAdmin), `tenant` (`tenant-admin`, `single-tenant-admin`) or `agency`
+(`agency-admin`, `restricted-agency-admin`). Cookies, the Keycloak token and
 client addresses are never forwarded. Add-on backends send this token to `/host/**`.
 
 **What an add-on serves besides its manifest and `/api`, `/ui`:**
@@ -107,7 +115,8 @@ the host API serves only `/host/settings` and `/host/gates`.
    membership) that agency decides; without either, the caller's own agencies decide and an
    add-on is listed if it is enabled for at least one of them. A caller without any agency
    (UserService reports none) sees what the Tr채ger switch allows. If UserService cannot be asked
-   for the caller's agencies, the answer is 502.
+   for the caller's agencies, the answer is 502. Platform admin pages are listed for SuperAdmins
+   when the add-on is on globally, whatever the Tr채ger switches say.
 2. **Slot and role.** Only apps with a slot the caller's role can open, and only those slots.
 3. **App state.** For every listed add-on with a `"visibility": "dynamic"` app the caller can
    see, the AddonService calls `GET <add-on>/visibility` in parallel with an add-on token for
@@ -239,6 +248,10 @@ manifest is invalid. The browser of the admin loads the images directly from tha
 200 characters), served by the add-on and exposed in the registry and admin output as
 `/service/addons/<name>/ui/icons/goals.svg`.
 
+`admin` (optional, only for an app whose slots are `admin.page` and/or `admin.navigation`) is
+`tenant` (default: an admin page for one Tr채ger) or `platform` (an admin page for the whole platform, for SuperAdmins
+only, see Enablement).
+
 `visibility` is `static` (default: the app is shown wherever its slot and the enablement allow)
 or `dynamic` (the add-on decides per user, see Registry).
 
@@ -250,7 +263,8 @@ Slots and who sees them:
 | `asker.session-menu` | `user`, with a verified own session |
 | `consultant.navigation` | `consultant` |
 | `consultant.session`, `consultant.session-menu`, `consultant.asker-profile` | `consultant`, with a verified session |
-| `admin.page` | `tenant-admin`, `single-tenant-admin`, `agency-admin`, `restricted-agency-admin` |
+| `admin.page` (a tab below "Add-ons" in ORISO-Admin) | `tenant-admin`, `single-tenant-admin`, `agency-admin`, `restricted-agency-admin`; with `"admin": "platform"` SuperAdmins only |
+| `admin.navigation` (an entry of its own in ORISO-Admin's main navigation, with the app's `title` and `icon`) | as `admin.page` |
 | `registration.agency-finder` | visitors without an account (never in `/registry`) |
 
 ## Configuration

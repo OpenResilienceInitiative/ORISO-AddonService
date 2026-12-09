@@ -19,15 +19,17 @@ public enum Slot {
   CONSULTANT_SESSION("consultant.session", Set.of(Role.CONSULTANT), Context.SESSION),
   CONSULTANT_SESSION_MENU("consultant.session-menu", Set.of(Role.CONSULTANT), Context.SESSION),
   CONSULTANT_ASKER_PROFILE("consultant.asker-profile", Set.of(Role.CONSULTANT), Context.SESSION),
-  ADMIN_PAGE(
-      "admin.page",
-      Set.of(
-          Role.TENANT_ADMIN,
-          Role.SINGLE_TENANT_ADMIN,
-          Role.AGENCY_ADMIN,
-          Role.RESTRICTED_AGENCY_ADMIN),
-      Context.NONE),
+  ADMIN_PAGE("admin.page", admins(), Context.NONE),
+  /** An entry of its own in ORISO-Admin's main navigation, rather than a tab below "Add-ons". */
+  ADMIN_NAVIGATION("admin.navigation", admins(), Context.NONE),
   REGISTRATION_AGENCY_FINDER("registration.agency-finder", Set.of(), Context.ANONYMOUS);
+
+  private static Set<String> admins() {
+    return Set.of(Role.TENANT_ADMIN, Role.SINGLE_TENANT_ADMIN, Role.AGENCY_ADMIN, Role.RESTRICTED_AGENCY_ADMIN);
+  }
+
+  /** The slots of ORISO-Admin; only their apps may declare an admin level. */
+  public static final Set<String> ADMIN_SLOTS = Set.of("admin.page", "admin.navigation");
 
   private enum Context {
     NONE,
