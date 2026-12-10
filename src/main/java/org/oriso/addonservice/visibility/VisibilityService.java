@@ -94,7 +94,8 @@ public class VisibilityService {
 
   private Map<String, VisibleApp> fetch(RegisteredAddon addon, Caller caller, Context context) {
     String token =
-        tokens.issue(addon.name(), caller, context.agencyId(), context.sessionId(), context.askerId());
+        tokens.issue(
+            addon.name(), caller, context.agencyId(), context.sessionId(), context.askerId(), context.chatId());
     Map<?, ?> body =
         client
             .get()
@@ -130,7 +131,12 @@ public class VisibilityService {
   }
 
   /** The context claims of the add-on token; part of the cache key. */
-  public record Context(Long agencyId, Long sessionId, String askerId) {}
+  public record Context(Long agencyId, Long sessionId, String askerId, Long chatId) {
+
+    public Context(Long agencyId, Long sessionId, String askerId) {
+      this(agencyId, sessionId, askerId, null);
+    }
+  }
 
   public record VisibleApp(Integer badge) {}
 

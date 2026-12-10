@@ -179,6 +179,18 @@ class ManifestValidatorTest {
   }
 
   @Test
+  void acceptsTheChatSlots() {
+    var apps = List.of(app("board", "consultant.chat", "consultant.chat-menu"));
+    assertThat(ManifestValidator.problems(manifest("demo", "oriso-addon/v1", "/ui/e.js", apps))).isEmpty();
+    assertThat(Slot.CONSULTANT_CHAT.requiresChat()).isTrue();
+    assertThat(Slot.CONSULTANT_CHAT_MENU.requiresChat()).isTrue();
+    assertThat(Slot.CONSULTANT_CHAT.requiresSession()).isFalse();
+    assertThat(Slot.CONSULTANT_SESSION.requiresChat()).isFalse();
+    assertThat(Slot.CONSULTANT_CHAT.isVisibleTo(List.of("consultant"))).isTrue();
+    assertThat(Slot.CONSULTANT_CHAT_MENU.isVisibleTo(List.of("user"))).isFalse();
+  }
+
+  @Test
   void reservesThePublicName() {
     var apps = List.of(app("goals", "asker.navigation"));
     assertThat(ManifestValidator.problems(manifest("public", "oriso-addon/v1", "/ui/e.js", apps)))

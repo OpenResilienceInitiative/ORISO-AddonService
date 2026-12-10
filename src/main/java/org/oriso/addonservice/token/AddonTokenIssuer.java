@@ -63,6 +63,15 @@ public class AddonTokenIssuer {
   }
 
   public String issue(String addon, Caller caller, Long agencyId, Long sessionId, String askerId) {
+    return issue(addon, caller, agencyId, sessionId, askerId, null);
+  }
+
+  /**
+   * {@code chatId} is set for a group chat (Interna/team chat) the caller is a member of; such a
+   * token carries no session and no client.
+   */
+  public String issue(
+      String addon, Caller caller, Long agencyId, Long sessionId, String askerId, Long chatId) {
     var claims =
         baseClaims(addon, caller.userId())
             .claim("roles", List.copyOf(caller.roles()))
@@ -78,6 +87,9 @@ public class AddonTokenIssuer {
     }
     if (askerId != null) {
       claims.claim("askerId", askerId);
+    }
+    if (chatId != null) {
+      claims.claim("chatId", chatId);
     }
     return sign(claims);
   }

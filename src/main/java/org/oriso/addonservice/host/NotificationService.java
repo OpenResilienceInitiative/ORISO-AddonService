@@ -92,6 +92,10 @@ public class NotificationService {
     if (!app.slots().contains(slot)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "App '" + app.id() + "' has no slot '" + slot + "'");
     }
+    if (COUNSELLORS.equals(request.recipient()) && requiresChat(slot)) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Slot '" + slot + "' opens a chat; only 'self' can be notified there");
+    }
     if (COUNSELLORS.equals(request.recipient())) {
       return sendToCounsellors(addon, token, request, app, slot, tenantId);
     }
@@ -107,6 +111,13 @@ public class NotificationService {
       }
       sessionId = token.sessionId();
     }
+    Long chatId = null;
+    if (requiresChat(slot)) {
+      if (token.chatId() == null) {
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Slot '" + slot + "' needs a chat in the token");
+      }
+      chatId = token.chatId();
+    }
 
     var payload = new LinkedHashMap<String, Object>();
     payload.put("userId", recipientId);
@@ -115,6 +126,9 @@ public class NotificationService {
     payload.put("appId", app.id());
     payload.put("slot", slot);
     payload.put("sessionId", sessionId);
+    if (chatId != null) {
+      payload.put("chatId", chatId);
+    }
     payload.put("important", Boolean.TRUE.equals(request.important()));
     payload.put("title", request.title());
     payload.put("text", request.text());
@@ -165,6 +179,10 @@ public class NotificationService {
 
   private static boolean requiresSession(String slot) {
     return Slot.fromId(slot).map(Slot::requiresSession).orElse(false);
+  }
+
+  private static boolean requiresChat(String slot) {
+    return Slot.fromId(slot).map(Slot::requiresChat).orElse(false);
   }
 
   private static String recipient(HostToken token, String recipient) {

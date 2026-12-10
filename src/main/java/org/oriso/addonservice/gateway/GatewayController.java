@@ -61,7 +61,8 @@ public class GatewayController {
             name,
             caller,
             request.getHeader(AddonAccess.AGENCY_HEADER),
-            request.getHeader(AddonAccess.SESSION_HEADER));
+            request.getHeader(AddonAccess.SESSION_HEADER),
+            request.getHeader(AddonAccess.CHAT_HEADER));
     var session = granted.session();
     String token =
         tokens.issue(
@@ -69,7 +70,8 @@ public class GatewayController {
             caller,
             granted.agencyId(),
             session == null ? null : session.sessionId(),
-            session == null ? null : session.askerId());
+            session == null ? null : session.askerId(),
+            granted.chatId());
     Map<String, String> headers = new LinkedHashMap<>();
     headers.put("Authorization", "Bearer " + token);
     proxy.forward(granted.addon(), "/api", remainder(request, name, "api"), request, response, headers);

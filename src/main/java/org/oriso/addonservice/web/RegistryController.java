@@ -41,23 +41,28 @@ public class RegistryController {
   public Registry registry(
       @AuthenticationPrincipal Jwt jwt,
       @RequestHeader(value = AddonAccess.AGENCY_HEADER, required = false) String agencyHeader,
-      @RequestHeader(value = AddonAccess.SESSION_HEADER, required = false) String sessionHeader) {
+      @RequestHeader(value = AddonAccess.SESSION_HEADER, required = false) String sessionHeader,
+      @RequestHeader(value = AddonAccess.CHAT_HEADER, required = false) String chatHeader) {
     Caller caller = Caller.from(jwt);
-    AddonAccess.RegistryContext context = access.registryContext(caller, agencyHeader, sessionHeader);
+    AddonAccess.RegistryContext context =
+        access.registryContext(caller, agencyHeader, sessionHeader, chatHeader);
+    boolean chat = context.chat() != null;
     List<RegisteredAddon> enabled =
         registry.all().stream()
             .filter(addon -> access.isEnabled(addon.name(), caller, context))
-            .filter(addon -> !visibleApps(addon.manifest(), caller).isEmpty())
+            .filter(addon -> !visibleApps(addon.manifest(), caller, chat).isEmpty())
             .toList();
     List<RegisteredAddon> dynamic =
         enabled.stream()
-            .filter(addon -> visibleApps(addon.manifest(), caller).stream().anyMatch(AddonManifest.App::isDynamic))
+            .filter(
+                addon ->
+                    visibleApps(addon.manifest(), caller, chat).stream().anyMatch(AddonManifest.App::isDynamic))
             .toList();
     Map<String, Map<String, VisibleApp>> states =
         dynamic.isEmpty() ? Map.of() : visibility.visibleApps(caller, tokenContext(context), dynamic);
     List<AvailableAddon> available =
         enabled.stream()
-            .map(addon -> toAvailable(addon.manifest(), caller, states.getOrDefault(addon.name(), Map.of())))
+            .map(addon -> toAvailable(addon.manifest(), caller, chat, states.getOrDefault(addon.name(), Map.of())))
             .filter(addon -> !addon.apps().isEmpty())
             .toList();
     return new Registry(AddonManifest.CONTRACT_V1, available);
@@ -66,30 +71,37 @@ public class RegistryController {
   private static VisibilityService.Context tokenContext(AddonAccess.RegistryContext context) {
     var session = context.session();
     return new VisibilityService.Context(
-        context.agencyId(), session == null ? null : session.sessionId(), session == null ? null : session.askerId());
+        context.agencyId(),
+        session == null ? null : session.sessionId(),
+        session == null ? null : session.askerId(),
+        context.chatId());
   }
 
-  private static List<AddonManifest.App> visibleApps(AddonManifest manifest, Caller caller) {
-    return manifest.apps().stream().filter(app -> !visibleSlots(app, caller).isEmpty()).toList();
+  private static List<AddonManifest.App> visibleApps(AddonManifest manifest, Caller caller, boolean chat) {
+    return manifest.apps().stream().filter(app -> !visibleSlots(app, caller, chat).isEmpty()).toList();
   }
 
-  private static List<String> visibleSlots(AddonManifest.App app, Caller caller) {
+  /** In a chat context only chat slots count, so an app without one is not listed there. */
+  private static List<String> visibleSlots(AddonManifest.App app, Caller caller, boolean chat) {
     return app.slots().stream()
-        .filter(slot -> Slot.fromId(slot).map(s -> s.isVisibleTo(caller)).orElse(false))
+        .filter(
+            slot ->
+                Slot.fromId(slot).map(s -> s.isVisibleTo(caller) && (!chat || s.requiresChat())).orElse(false))
         .toList();
   }
 
-  private AvailableAddon toAvailable(AddonManifest manifest, Caller caller, Map<String, VisibleApp> dynamicStates) {
+  private AvailableAddon toAvailable(
+      AddonManifest manifest, Caller caller, boolean chat, Map<String, VisibleApp> dynamicStates) {
     String base = publicPath + "/" + manifest.name();
     List<AvailableApp> apps =
-        visibleApps(manifest, caller).stream()
+        visibleApps(manifest, caller, chat).stream()
             .filter(app -> !app.isDynamic() || dynamicStates.containsKey(app.id()))
             .map(
                 app ->
                     new AvailableApp(
                         app.id(),
                         app.title() == null ? Map.of() : app.title(),
-                        visibleSlots(app, caller),
+                        visibleSlots(app, caller, chat),
                         app.isDynamic() ? dynamicStates.get(app.id()).badge() : null,
                         app.icon() == null ? null : base + app.icon(),
                         app.description()))

@@ -93,6 +93,20 @@ Entries in the "three dots" menu of a chat, for clients (role `user`) and counse
 - When a session is given, its agency decides enablement and goes into the token, also when an
   agency header is present.
 
+### Slots `consultant.chat` and `consultant.chat-menu` (v1 extension)
+
+A header action and a "three dots" menu entry in a counsellor group chat (Interna/team chat), for
+counsellors only. They need a verified chat instead of a session:
+
+- The web app sends `X-Oriso-Chat-Id` to the registry and the gateway. A chat id in
+  `X-Oriso-Session-Id` is never treated as a chat; both headers together answer `400`.
+- UserService (`GET /users/chat/room/{chatId}`, with the counsellor's token) must confirm
+  membership; `403` or `204` there answers `403`. Other roles get `403`.
+- The chat's `assignedAgencies` decide enablement: on for at least one of them, or the Träger
+  switch alone for a chat without agencies. The registry then lists only apps with a chat slot.
+- The token gets `chatId` and, when the chat has exactly one agency, `agencyId`; never
+  `sessionId` or `askerId`.
+
 ## 3. App icons
 
 Per app, optional `"icon": "/ui/icons/goals.svg"`: a monochrome SVG served by the add-on's own UI

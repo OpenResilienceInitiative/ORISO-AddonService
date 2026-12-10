@@ -63,8 +63,16 @@ the add-on token; for a client the session must be one of their own in their Tr√
 (`/users/addon-context`, technical client) and `sessionId` is passed. Either way the session's
 agency decides enablement and is passed as `agencyId`. Without access the request gets 403.
 
+**Chat context:** add-ons in a counsellor group chat (Interna/team chat) use `X-Oriso-Chat-Id`;
+a chat id is never accepted in `X-Oriso-Session-Id`, and both headers together are a 400. Only
+counsellors can send it: UserService (`/users/chat/room/{chatId}`, with the counsellor's token)
+must confirm membership (403 or 204 there means 403 here; answers are cached like session checks).
+The chat's `assignedAgencies` decide enablement: the add-on is used if it is on for at least one
+of them, or, for a chat without agencies, if the Tr√§ger switch is on. The token gets `chatId`,
+`agencyId` only when the chat has exactly one agency, and never `sessionId` or `askerId`.
+
 **Token for add-ons** (RS256, audience = add-on name, 2 minutes): `sub`, `username`, `roles`,
-`tenantId`, `agencyId`, `sessionId` and `askerId` (if any). Cookies, the Keycloak token and
+`tenantId`, `agencyId`, `sessionId`, `askerId` and `chatId` (if any). Cookies, the Keycloak token and
 client addresses are never forwarded. Add-on backends send this token to `/host/**`.
 
 **What an add-on serves besides its manifest and `/api`, `/ui`:**
@@ -102,7 +110,8 @@ the host API serves only `/host/settings` and `/host/gates`.
 
 `GET /registry` takes the same optional headers as the gateway and decides in three stages:
 
-1. **Enablement.** With `X-Oriso-Session-Id` (counsellors only, verified with UserService) the
+1. **Enablement.** With `X-Oriso-Chat-Id` (counsellors only) the chat's agencies decide, and
+   only apps with a chat slot are listed, with only their chat slots. With `X-Oriso-Session-Id` (counsellors only, verified with UserService) the
    session's agency decides and the agency header is not used; with `X-Oriso-Agency-Id` (verified
    membership) that agency decides; without either, the caller's own agencies decide and an
    add-on is listed if it is enabled for at least one of them. A caller without any agency
@@ -129,7 +138,8 @@ token's `askerId`; 403 without one). `title` (max 120) and `text` (max 500) are 
 locale with `de` required. `appId` must be an app of the add-on (404 otherwise) and
 `target.slot` one of that app's slots that the recipient can open (`asker` means role `user`);
 `consultant.session` and `consultant.asker-profile` need a `sessionId` in the token, which is
-passed on. The AddonService forwards to UserService `POST /users/event-notifications/addon`
+passed on; `consultant.chat` and `consultant.chat-menu` need a `chatId` in the token, which is
+passed on as `chatId` (only `self` can be notified there). The AddonService forwards to UserService `POST /users/event-notifications/addon`
 with a Keycloak client-credentials token of the backend-technical client (cached until 30 s
 before it expires) and answers `202 {"id": ...}` with UserService's id, or 502 if UserService
 or Keycloak fails.
@@ -250,6 +260,7 @@ Slots and who sees them:
 | `asker.session-menu` | `user`, with a verified own session |
 | `consultant.navigation` | `consultant` |
 | `consultant.session`, `consultant.session-menu`, `consultant.asker-profile` | `consultant`, with a verified session |
+| `consultant.chat`, `consultant.chat-menu` | `consultant`, in a group chat they are a member of (`X-Oriso-Chat-Id`) |
 | `admin.page` | `tenant-admin`, `single-tenant-admin`, `agency-admin`, `restricted-agency-admin` |
 | `registration.agency-finder` | visitors without an account (never in `/registry`) |
 

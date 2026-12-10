@@ -7,13 +7,17 @@ import org.oriso.addonservice.registry.AddonRegistry;
 import org.oriso.addonservice.registry.RegisteredAddon;
 import org.oriso.addonservice.security.AgencyMembership;
 import org.oriso.addonservice.security.Caller;
+import org.oriso.addonservice.security.ChatAccess;
 import org.oriso.addonservice.security.Role;
 import org.oriso.addonservice.security.SessionAccess;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Decides whether a caller may use an add-on, optionally in the context of an agency or session. */
+/**
+ * Decides whether a caller may use an add-on, optionally in the context of an agency, a session or
+ * a group chat.
+ */
 @Component
 public class AddonAccess {
 
@@ -23,10 +27,17 @@ public class AddonAccess {
   /** Set by the web app when an add-on is used for one session (case view, client profile, chat menu). */
   public static final String SESSION_HEADER = "X-Oriso-Session-Id";
 
+  /**
+   * Set by the web app when an add-on is used in a counsellor group chat (Interna/team chat). A
+   * chat id is never accepted in {@link #SESSION_HEADER}.
+   */
+  public static final String CHAT_HEADER = "X-Oriso-Chat-Id";
+
   private final AddonRegistry registry;
   private final EnablementService enablement;
   private final AgencyMembership membership;
   private final SessionAccess sessions;
+  private final ChatAccess chats;
   private final ContextService contexts;
 
   public AddonAccess(
@@ -34,26 +45,44 @@ public class AddonAccess {
       EnablementService enablement,
       AgencyMembership membership,
       SessionAccess sessions,
+      ChatAccess chats,
       ContextService contexts) {
     this.registry = registry;
     this.enablement = enablement;
     this.membership = membership;
     this.sessions = sessions;
+    this.chats = chats;
     this.contexts = contexts;
   }
 
   public Granted require(String name, Caller caller, String agencyHeader, String sessionHeader) {
+    return require(name, caller, agencyHeader, sessionHeader, null);
+  }
+
+  /**
+   * With a chat header the chat decides: the add-on must be on for the Träger and for at least one
+   * of the chat's agencies (or the Träger switch alone when the chat has none).
+   */
+  public Granted require(
+      String name, Caller caller, String agencyHeader, String sessionHeader, String chatHeader) {
     RegisteredAddon addon =
         registry
             .find(name)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown add-on"));
+    ChatContext chat = chatContext(caller, sessionHeader, chatHeader);
+    if (chat != null) {
+      if (!isEnabled(name, caller, chat.agencyIds())) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Add-on not enabled");
+      }
+      return new Granted(addon, chat.agencyId(), null, chat);
+    }
     SessionContext session = sessionContext(caller, sessionHeader);
     Long agencyId =
         session != null && session.agencyId() != null ? session.agencyId() : agencyContext(caller, agencyHeader);
     if (!enablement.isEnabled(name, caller.tenantId(), agencyId)) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Add-on not enabled");
     }
-    return new Granted(addon, agencyId, session);
+    return new Granted(addon, agencyId, session, null);
   }
 
   /** Parses and verifies the agency header; null when the request has no agency context. */
@@ -100,28 +129,64 @@ public class AddonAccess {
   }
 
   /**
-   * The agencies that decide what the registry lists: the session's agency for a counsellor's
-   * session header, else the verified agency header, else all of the caller's own agencies.
+   * Verifies the chat header; null without one. Only counsellors open add-ons in a group chat, and
+   * UserService must confirm they are a member. A request cannot carry a session and a chat.
+   */
+  public ChatContext chatContext(Caller caller, String sessionHeader, String chatHeader) {
+    if (chatHeader == null || chatHeader.isBlank()) {
+      return null;
+    }
+    if (sessionHeader != null && !sessionHeader.isBlank()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, SESSION_HEADER + " and " + CHAT_HEADER + " cannot be combined");
+    }
+    long chatId = parse(chatHeader, CHAT_HEADER);
+    if (!caller.hasRole(Role.CONSULTANT)) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No access to this chat");
+    }
+    ChatAccess.ChatInfo chat =
+        chats
+            .find(caller, chatId)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "No access to this chat"));
+    return new ChatContext(chatId, chat.agencyIds());
+  }
+
+  /**
+   * The agencies that decide what the registry lists: the chat's agencies for a chat header, the
+   * session's agency for a counsellor's session header, else the verified agency header, else all
+   * of the caller's own agencies.
    */
   public RegistryContext registryContext(Caller caller, String agencyHeader, String sessionHeader) {
+    return registryContext(caller, agencyHeader, sessionHeader, null);
+  }
+
+  public RegistryContext registryContext(
+      Caller caller, String agencyHeader, String sessionHeader, String chatHeader) {
+    ChatContext chat = chatContext(caller, sessionHeader, chatHeader);
+    if (chat != null) {
+      return new RegistryContext(chat.agencyIds(), chat.agencyId(), null, chat);
+    }
     SessionContext session = sessionContext(caller, sessionHeader);
     if (session != null && session.agencyId() != null) {
-      return new RegistryContext(Set.of(session.agencyId()), session.agencyId(), session);
+      return new RegistryContext(Set.of(session.agencyId()), session.agencyId(), session, null);
     }
     Long agencyId = agencyContext(caller, agencyHeader);
     if (agencyId != null) {
-      return new RegistryContext(Set.of(agencyId), agencyId, session);
+      return new RegistryContext(Set.of(agencyId), agencyId, session, null);
     }
-    return new RegistryContext(membership.requireAgenciesOf(caller), null, session);
+    return new RegistryContext(membership.requireAgenciesOf(caller), null, session, null);
   }
 
   /** Listed if enabled for at least one agency; without any agency the Träger switch decides. */
   public boolean isEnabled(String addon, Caller caller, RegistryContext context) {
-    if (context.agencies().isEmpty()) {
+    return isEnabled(addon, caller, context.agencies());
+  }
+
+  private boolean isEnabled(String addon, Caller caller, Set<Long> agencies) {
+    if (agencies.isEmpty()) {
       return enablement.isEnabled(addon, caller.tenantId(), null);
     }
-    return context.agencies().stream()
-        .anyMatch(agencyId -> enablement.isEnabled(addon, caller.tenantId(), agencyId));
+    return agencies.stream().anyMatch(agencyId -> enablement.isEnabled(addon, caller.tenantId(), agencyId));
   }
 
   private static long parse(String value, String header) {
@@ -134,8 +199,30 @@ public class AddonAccess {
 
   public record SessionContext(long sessionId, String askerId, Long agencyId) {}
 
-  /** {@code agencyId} is the single agency of the request, null when it lists the caller's own. */
-  public record RegistryContext(Set<Long> agencies, Long agencyId, SessionContext session) {}
+  /** A group chat the counsellor is a member of, with the agencies it is assigned to. */
+  public record ChatContext(long chatId, Set<Long> agencyIds) {
 
-  public record Granted(RegisteredAddon addon, Long agencyId, SessionContext session) {}
+    /** The chat's agency when it has exactly one, else null (the token then carries none). */
+    public Long agencyId() {
+      return agencyIds.size() == 1 ? agencyIds.iterator().next() : null;
+    }
+  }
+
+  /**
+   * {@code agencyId} is the single agency of the request, null when it lists the caller's own or a
+   * chat's several agencies. {@code chat} is set for a chat header; then {@code session} is null.
+   */
+  public record RegistryContext(Set<Long> agencies, Long agencyId, SessionContext session, ChatContext chat) {
+
+    public Long chatId() {
+      return chat == null ? null : chat.chatId();
+    }
+  }
+
+  public record Granted(RegisteredAddon addon, Long agencyId, SessionContext session, ChatContext chat) {
+
+    public Long chatId() {
+      return chat == null ? null : chat.chatId();
+    }
+  }
 }

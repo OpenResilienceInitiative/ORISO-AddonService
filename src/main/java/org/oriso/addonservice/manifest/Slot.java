@@ -19,6 +19,8 @@ public enum Slot {
   CONSULTANT_SESSION("consultant.session", Set.of(Role.CONSULTANT), Context.SESSION),
   CONSULTANT_SESSION_MENU("consultant.session-menu", Set.of(Role.CONSULTANT), Context.SESSION),
   CONSULTANT_ASKER_PROFILE("consultant.asker-profile", Set.of(Role.CONSULTANT), Context.SESSION),
+  CONSULTANT_CHAT("consultant.chat", Set.of(Role.CONSULTANT), Context.CHAT),
+  CONSULTANT_CHAT_MENU("consultant.chat-menu", Set.of(Role.CONSULTANT), Context.CHAT),
   ADMIN_PAGE(
       "admin.page",
       Set.of(
@@ -32,6 +34,7 @@ public enum Slot {
   private enum Context {
     NONE,
     SESSION,
+    CHAT,
     ANONYMOUS
   }
 
@@ -51,6 +54,10 @@ public enum Slot {
 
   public boolean requiresSession() {
     return context == Context.SESSION;
+  }
+
+  public boolean requiresChat() {
+    return context == Context.CHAT;
   }
 
   public boolean isAnonymous() {

@@ -15,7 +15,8 @@ public record HostToken(
     Long tenantId,
     Long agencyId,
     Long sessionId,
-    String askerId) {
+    String askerId,
+    Long chatId) {
 
   public static HostToken from(Jwt jwt) {
     List<String> audience = jwt.getAudience();
@@ -31,7 +32,8 @@ public record HostToken(
         number(jwt.getClaim("tenantId")),
         number(jwt.getClaim("agencyId")),
         number(jwt.getClaim("sessionId")),
-        jwt.getClaimAsString("askerId"));
+        jwt.getClaimAsString("askerId"),
+        number(jwt.getClaim("chatId")));
   }
 
   public boolean isAnonymous() {
