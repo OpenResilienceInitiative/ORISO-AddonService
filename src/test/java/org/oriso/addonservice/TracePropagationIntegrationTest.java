@@ -8,9 +8,12 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +25,9 @@ import org.oriso.addonservice.token.AddonTokenIssuer;
 import org.oriso.addonservice.token.TechnicalClientToken;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -43,6 +48,29 @@ class TracePropagationIntegrationTest {
 
   private static final FakeAddon ADDON = start(FakeAddon::new);
   private static final FakeCore CORE = start(FakeCore::new);
+  /** {@code http.url} of every finished HTTP observation, as it would be exported. */
+  private static final List<String> HTTP_URLS = new CopyOnWriteArrayList<>();
+
+  @TestConfiguration
+  static class RecordHttpUrls {
+    @Bean
+    ObservationHandler<Observation.Context> recordHttpUrls() {
+      return new ObservationHandler<>() {
+        @Override
+        public void onStop(Observation.Context context) {
+          var url = context.getHighCardinalityKeyValue("http.url");
+          if (url != null) {
+            HTTP_URLS.add(url.getValue());
+          }
+        }
+
+        @Override
+        public boolean supportsContext(Observation.Context context) {
+          return true;
+        }
+      };
+    }
+  }
 
   @Autowired MockMvc mvc;
   @Autowired AddonDiscovery discovery;
@@ -83,6 +111,22 @@ class TracePropagationIntegrationTest {
 
     assertThat(CORE.lastTokenRequest.get("traceparent")).startsWith("00-0af7651916cd43dd8448eb211c80319c-");
     assertThat(CORE.lastGateRequest.get("traceparent")).startsWith("00-0af7651916cd43dd8448eb211c80319c-");
+  }
+
+  @Test
+  void exportsNoConcreteUrls() throws Exception {
+    // Own tenant: gate answers are cached per tenant, and this test needs the outbound call.
+    enablement.setForTenant("demo", 2L, true, "test");
+    var caller = new Caller("asker-8", "client", Set.of("user"), 2L, "keycloak-token");
+    HTTP_URLS.clear();
+    mvc.perform(
+            get("/addons/host/gates")
+                .header("Authorization", "Bearer " + issuer.issue("demo", caller, null, null, null)))
+        .andExpect(status().isOk());
+
+    // Inbound: redacted; outbound (token + gate call): the core service's origin only.
+    assertThat(HTTP_URLS).contains("redacted", CORE.baseUrl().toString());
+    assertThat(HTTP_URLS).allMatch(url -> url.equals("redacted") || url.matches("https?://[^/?#]+"));
   }
 
   @Test
