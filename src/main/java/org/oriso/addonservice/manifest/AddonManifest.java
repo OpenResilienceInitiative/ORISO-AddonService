@@ -71,6 +71,10 @@ public record AddonManifest(
     return context().contains(CONTEXT_CLIENT_PROFILE);
   }
 
+  public boolean hasPlatformApp() {
+    return apps().stream().anyMatch(App::isPlatform);
+  }
+
   /** The same manifest with app icons as paths below {@code publicPath}, as the browser loads them. */
   public AddonManifest withPublicIcons(String publicPath) {
     String base = publicPath + "/" + name;
@@ -87,18 +91,25 @@ public record AddonManifest(
       String visibility,
       List<Screenshot> screenshots,
       String icon,
-      Map<String, String> description) {
+      Map<String, String> description,
+      String admin) {
 
     public static final String STATIC = "static";
     public static final String DYNAMIC = "dynamic";
 
+    /** {@code admin} of an {@code admin.page} app for the whole platform, shown to SuperAdmins only. */
+    public static final String PLATFORM = "platform";
+
+    /** {@code admin} of an {@code admin.page} app for one Träger (the default). */
+    public static final String TENANT = "tenant";
+
     public App(String id, Map<String, String> title, List<String> slots, String visibility) {
-      this(id, title, slots, visibility, null, null, null);
+      this(id, title, slots, visibility, null, null, null, null);
     }
 
     public App(
         String id, Map<String, String> title, List<String> slots, String visibility, List<Screenshot> screenshots) {
-      this(id, title, slots, visibility, screenshots, null, null);
+      this(id, title, slots, visibility, screenshots, null, null, null);
     }
 
     public App(
@@ -108,11 +119,22 @@ public record AddonManifest(
         String visibility,
         List<Screenshot> screenshots,
         String icon) {
-      this(id, title, slots, visibility, screenshots, icon, null);
+      this(id, title, slots, visibility, screenshots, icon, null, null);
+    }
+
+    public App(
+        String id,
+        Map<String, String> title,
+        List<String> slots,
+        String visibility,
+        List<Screenshot> screenshots,
+        String icon,
+        Map<String, String> description) {
+      this(id, title, slots, visibility, screenshots, icon, description, null);
     }
 
     public App withIcon(String newIcon) {
-      return new App(id, title, slots, visibility, screenshots, newIcon, description);
+      return new App(id, title, slots, visibility, screenshots, newIcon, description, admin);
     }
 
     public List<String> slots() {
@@ -125,6 +147,11 @@ public record AddonManifest(
 
     public boolean isDynamic() {
       return DYNAMIC.equals(visibility);
+    }
+
+    /** An admin page for the platform rather than for one Träger. */
+    public boolean isPlatform() {
+      return PLATFORM.equals(admin);
     }
   }
 
