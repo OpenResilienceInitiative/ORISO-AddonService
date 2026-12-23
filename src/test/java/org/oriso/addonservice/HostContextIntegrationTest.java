@@ -104,7 +104,18 @@ class HostContextIntegrationTest {
     CORE.contextBody = ASKER_CONTEXT;
     CORE.clientProfileStatus = 200;
     CORE.clientProfileBody = CLIENT_PROFILE;
+    CORE.registrationStatus = 200;
+    CORE.registrationBody = REGISTRATION;
   }
+
+  private static final String REGISTRATION =
+      """
+      { "sessions": [
+          { "sessionId": 42, "agencyId": 10, "consultingType": 1, "topic": { "id": 7, "name": "Alkohol" },
+            "postcode": "80331", "age": "3", "state": "10", "userAge": 34, "gender": "female", "counsellingRelation": null },
+          { "sessionId": 51, "agencyId": 20, "consultingType": 1, "topic": null,
+            "postcode": "10115", "age": null, "state": null, "userAge": null, "gender": null, "counsellingRelation": null } ] }
+      """;
 
   private static final String CLIENT_PROFILE =
       """
@@ -152,6 +163,48 @@ class HostContextIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.clientProfile").doesNotExist());
     assertThat(CORE.clientProfileRequests.get()).isEqualTo(before);
+  }
+
+  @Test
+  void passesAClientTheRegistrationDataOfTheirOwnSessionsWhenTheAddonAsksForIt() throws Exception {
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", ASKER, null, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.registration.length()").value(2))
+        .andExpect(jsonPath("$.registration[0].postcode").value("80331"))
+        .andExpect(jsonPath("$.registration[0].gender").value("female"))
+        .andExpect(jsonPath("$.registration[0].userAge").value(34))
+        .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    assertThat(CORE.lastRegistrationRequest.get("uri"))
+        .isEqualTo("/users/addon-context/registration?userId=asker-7&tenantId=1");
+    // Within an agency only the sessions of that agency.
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", ASKER, 20L, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.registration.length()").value(1))
+        .andExpect(jsonPath("$.registration[0].sessionId").value(51));
+  }
+
+  @Test
+  void passesNoRegistrationDataWithoutOptInOrToACounsellor() throws Exception {
+    int before = CORE.registrationRequests.get();
+    mvc.perform(get("/addons/host/context").header("Authorization", token(ASKER, null, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.registration").doesNotExist());
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.registration").doesNotExist());
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, 42L, "asker-7")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.registration").doesNotExist());
+    assertThat(CORE.registrationRequests.get()).isEqualTo(before);
+  }
+
+  @Test
+  void answersAClientsContextWithoutRegistrationWhenUserServiceHasNone() throws Exception {
+    CORE.registrationStatus = 404;
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", new Caller("asker-8", "client8", Set.of("user"), 1L, "keycloak-token"), null, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sessions.length()").value(4))
+        .andExpect(jsonPath("$.registration").doesNotExist());
   }
 
   @Test

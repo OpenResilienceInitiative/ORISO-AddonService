@@ -29,7 +29,7 @@ discovered by the platform and enabled per Träger. Design: ADR-031 (draft,
 | `POST /host/notifications` | add-on backends | Notification to the token's user or the session's client, delivered by UserService |
 | `POST /host/audit` | add-on backends | Append-only audit entry |
 | `GET /host/gates` | add-on backends | Core gates for the token's Träger: today the DPA gate (`status`, `signed`, `newCounsellingAllowed`, `renewalGraceActive`, `signingDeadlineAt`); the add-on decides what a closed gate means for it |
-| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency; with the manifest's `context: ["client.profile"]`, also the client profile of a counsellor's case |
+| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency; with the manifest's `context: ["client.profile"]`, also the client profile of a counsellor's case, or for a client's own token the registration data of their sessions |
 
 ingress-nginx rewrites `/service/addons/...` to `/addons/...`, like the other services.
 
@@ -154,15 +154,32 @@ session, read from UserService (`/users/addon-context/client-profile`):
 
 ```json
 {"clientProfile": {"sessionId": 42, "username": "ratsuchend-42", "displayName": null,
-  "consultingType": 1, "topic": {"id": 7, "name": "Alkohol"}, "postcode": null, "age": "3", "state": "10"}}
+  "consultingType": 1, "topic": {"id": 7, "name": "Alkohol"}, "postcode": null, "age": "3", "state": "10",
+  "userAge": 34, "gender": "female", "counsellingRelation": null}}
 ```
 
 `age` and `state` are the stored registration codes; read them with `consultingType` like the web
 app does (`0`: addiction age groups, otherwise U25 ages and German states). `postcode` is set only
 for consulting type `0`, where the profile shows it. Empty values are `null`. No e-mail address and
-no other account data. Without the opt-in, outside a counsellor's case, or when UserService has no
-answer (older version, not reachable), `clientProfile` is missing and the rest of the context is
-answered as before.
+no other account data. `userAge`, `gender` and `counsellingRelation` are what the client gave at
+registration, where the registration asks for them (`null` otherwise). Without the opt-in, outside a
+counsellor's case, or when UserService has no answer (older version, not reachable), `clientProfile`
+is missing and the rest of the context is answered as before.
+
+**Registration data in a client's own `GET /host/context`**: the same opt-in gives a client's own
+token (role `user`, no client of a counsellor in it) with subject `self` the list `registration`:
+per session of the context (with an agency in the token, only that agency's sessions) the
+registration data, read from UserService (`/users/addon-context/registration`):
+
+```json
+{"registration": [{"sessionId": 42, "agencyId": 10, "consultingType": 1, "topic": {"id": 7, "name": "Alkohol"},
+  "postcode": "80331", "age": "3", "state": "10", "userAge": 34, "gender": "female", "counsellingRelation": null}]}
+```
+
+It is the client's own data, so the postcode is there for every consulting type (a group chat's
+placeholder `00000` is left out). No username, display name or e-mail address. For an evaluation
+addressed by postcode, say, or registration data stored with a client's answers. Without the
+opt-in, for counsellors, or without an answer of UserService, `registration` is missing.
 
 ## Lifecycle events
 

@@ -57,14 +57,26 @@ public class ContextService {
   }
 
   /**
-   * The context, plus {@code clientProfile} when the add-on declares {@code client.profile} and
-   * the token is a counsellor's in a case: the registration data the counsellor's client profile
-   * shows for that session. Without the profile (older UserService, core not reachable) the rest
-   * of the context is still answered.
+   * The context, and for an add-on that declares {@code client.profile}:
+   *
+   * <ul>
+   *   <li>{@code clientProfile} when the token is a counsellor's in a case: the registration data
+   *       the counsellor's client profile shows for that session;
+   *   <li>{@code registration} when the token is a client's own and the subject is that client:
+   *       the registration data of each of the client's sessions in the context.
+   * </ul>
+   *
+   * Without them (older UserService, core not reachable) the rest of the context is still answered.
    */
   public Map<String, Object> context(AddonManifest manifest, HostToken token, String subject) {
     Map<String, Object> context = context(token, subject);
-    if (!manifest.wantsClientProfile() || !isCounsellorCase(token) || !token.askerId().equals(subjectId(token, subject))) {
+    if (!manifest.wantsClientProfile()) {
+      return context;
+    }
+    if (isOwnClientContext(token, subject)) {
+      return withRegistration(context, token);
+    }
+    if (!isCounsellorCase(token) || !token.askerId().equals(subjectId(token, subject))) {
       return context;
     }
     Map<String, Object> profile = clientProfile(token);
@@ -74,6 +86,54 @@ public class ContextService {
     var withProfile = new LinkedHashMap<>(context);
     withProfile.put("clientProfile", profile);
     return withProfile;
+  }
+
+  private static boolean isOwnClientContext(HostToken token, String subject) {
+    return token.roles().contains(Role.ASKER)
+        && !token.roles().contains(Role.CONSULTANT)
+        && (token.askerId() == null || token.askerId().isBlank())
+        && token.userId().equals(subjectId(token, subject));
+  }
+
+  /**
+   * Adds the registration data of the client's own sessions, limited to the sessions the context
+   * holds (so to the token's agency, if any).
+   */
+  private Map<String, Object> withRegistration(Map<String, Object> context, HostToken token) {
+    List<Map<?, ?>> registration = registrationOf(token.userId(), token.requireTenant());
+    if (registration == null) {
+      return context;
+    }
+    var sessionIds = maps(context.get("sessions")).stream().map(session -> number(session.get("id"))).filter(Objects::nonNull).toList();
+    var withRegistration = new LinkedHashMap<>(context);
+    withRegistration.put(
+        "registration",
+        registration.stream().filter(entry -> sessionIds.contains(number(entry.get("sessionId")))).toList());
+    return withRegistration;
+  }
+
+  private List<Map<?, ?>> registrationOf(String userId, long tenantId) {
+    String key = "registration|" + tenantId + "|" + userId;
+    Instant now = clock.instant();
+    Cached cached = cache.get(key);
+    if (cached == null || !now.isBefore(cached.until())) {
+      var uri =
+          UriComponentsBuilder.fromUri(properties.baseUrl())
+              .path(properties.registrationPath())
+              .queryParam("userId", userId)
+              .queryParam("tenantId", tenantId)
+              .encode()
+              .build()
+              .toUri();
+      try {
+        cached = new Cached(core.get(uri, "Registration data of a client"), now.plus(properties.contextCacheTtl()));
+      } catch (ResponseStatusException e) {
+        log.warn("Registration data of a client left out of the context: {}", e.getStatusCode().value());
+        return null;
+      }
+      cache.put(key, cached);
+    }
+    return maps(cached.context().get("sessions"));
   }
 
   private static boolean isCounsellorCase(HostToken token) {
