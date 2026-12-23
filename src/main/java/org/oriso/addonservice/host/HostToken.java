@@ -2,6 +2,7 @@ package org.oriso.addonservice.host;
 
 import java.util.List;
 import org.oriso.addonservice.security.Role;
+import org.oriso.addonservice.token.AddonTokenIssuer;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.server.ResponseStatusException;
@@ -38,10 +39,18 @@ public record HostToken(
     return roles.contains(Role.ANONYMOUS);
   }
 
-  /** Visitors in the registration have no account: nothing personal can be read or written for them. */
+  /** The add-on's own token (POST /addons/service-token): no user behind it. */
+  public boolean isAddon() {
+    return roles.contains(AddonTokenIssuer.ADDON_ROLE);
+  }
+
+  /**
+   * Visitors in the registration have no account, and an add-on acting on its own has no user:
+   * nothing personal can be read or written for them.
+   */
   public HostToken requireUser() {
-    if (isAnonymous() || userId == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not available with an anonymous token");
+    if (isAnonymous() || isAddon() || userId == null) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not available without a user in the token");
     }
     return this;
   }

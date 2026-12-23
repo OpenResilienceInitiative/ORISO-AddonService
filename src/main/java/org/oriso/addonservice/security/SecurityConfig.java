@@ -27,6 +27,20 @@ public class SecurityConfig {
   }
 
   /**
+   * An add-on exchanges its own credential for a token (ServiceTokenController checks it), so
+   * Spring Security neither expects nor reads a token here.
+   */
+  @Bean
+  @Order(0)
+  SecurityFilterChain serviceToken(HttpSecurity http) throws Exception {
+    http.securityMatcher("/addons/service-token")
+        .csrf(csrf -> csrf.disable())
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll());
+    return http.build();
+  }
+
+  /**
    * The registration, for visitors without an account. No resource server here, so an
    * Authorization header the browser may send is ignored instead of rejected.
    */

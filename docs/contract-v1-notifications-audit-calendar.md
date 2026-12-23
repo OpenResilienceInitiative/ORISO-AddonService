@@ -34,7 +34,8 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
 }
 ```
 
-- `recipient`: `"self"` (the token's `sub`) or `"asker"` (the token's `askerId`, only present when a counsellor acts in a session they may access). Nothing else in v1, so an add-on can never address arbitrary users.
+- `recipient`: `"self"` (the token's `sub`) or `"asker"` (the token's `askerId`, only present when a counsellor acts in a session they may access). With a user's token nothing else, so an add-on acting for a user can never address arbitrary users.
+- `recipient: "user"` with `userId`: only with the add-on's own token (`POST /addons/service-token`, see the README), for notifications on the add-on's own schedule. The user must belong to the token's Träger and be able to open the slot (UserService checks both); no session slots. Recorded in the audit log and limited per add-on, Träger and day.
 - `title`, `text`: per locale; `de` is required, the core falls back to `de`. Plain text, max 120 / 500 characters.
 - `important`: the only delivery hint. The core decides channels from the recipient's own notification preferences.
 - `appId`, `target.slot`: where a click leads. `target.slot` must be one of the app's slots that the recipient can open (`asker` counts as role `user`). The AddonService adds `addon` (its name) and, for the session slots (`consultant.session`, `consultant.session-menu`, `consultant.asker-profile`, `asker.session-menu`), the `sessionId` from the token (400 if the token has none).

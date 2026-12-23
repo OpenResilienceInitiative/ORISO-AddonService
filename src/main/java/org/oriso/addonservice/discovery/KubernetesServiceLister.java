@@ -98,7 +98,7 @@ public class KubernetesServiceLister {
     return null;
   }
 
-  private static SSLContext sslContext(Path caFile) throws IOException, GeneralSecurityException {
+  public static SSLContext sslContext(Path caFile) throws IOException, GeneralSecurityException {
     KeyStore trustStore = KeyStore.getInstance(KeyStore.getDefaultType());
     trustStore.load(null, null);
     try (InputStream in = Files.newInputStream(caFile)) {
