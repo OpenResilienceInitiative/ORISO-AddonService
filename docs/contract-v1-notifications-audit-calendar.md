@@ -43,6 +43,20 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
   - `target.appId`, `target.slot`: an app of the add-on and one of its slots, with the same rules as `appId` and `target.slot` above. If any action leads to a session slot, the token needs a `sessionId`, which is passed on for the whole notification.
   - `target.params` (optional): at most 5 entries; keys match `^[a-z][a-zA-Z0-9]{0,31}$`, values are strings matching `^[A-Za-z0-9._:-]{1,64}$`. The web app passes them to the target app when the recipient clicks (see below). **Params are stored in the recipient's notification feed in plain text: send ids only, never personal data.**
   - A click only navigates; the core makes no API call for it. The add-on must treat params as untrusted input (the recipient can edit the URL), check that the referenced object exists and belongs to the case, and tolerate the same params arriving twice.
+- `email` (optional): the add-on's own e-mail for this notification, instead of the core's neutral "new message" mail. Only with `important: true` (400 otherwise).
+  ```json
+  "email": {
+    "subject": { "de": "Feedback zur Beratung" },
+    "text": { "de": "Hallo {{username}},\n\nbitte nehmen Sie sich ein paar Minuten für unsere Befragung." },
+    "button": { "de": "Zur Befragung" },
+    "url": "https://umfrage.example.org/s/17"
+  }
+  ```
+  - `subject` (max 120), `text` (max 2000), `button` (max 40): plain text per locale, `de` required; the core picks the recipient's language and falls back to `de`. In `text` a blank line starts a paragraph and a line break stays one.
+  - No markup. Links are allowed as https addresses; the mail shows them in full as links. Other schemes (`http://`, `javascript:`, `data:` …) and user info in a link (`https://name@host`) are refused (UserService answers 400).
+  - `url` (optional): the button's own https address, max 2000 characters, without user info; the mail spells it out under the button. Without `url` the button leads into the web app, to the first action's target or else to `appId` and `target.slot`, exactly as the notification does.
+  - `{{username}}` in `text` is replaced by the recipient's current user name; no other placeholder is allowed, and none in `subject` or `button`.
+  - Delivery follows the same rules as the neutral mail: the recipient's "new message" e-mail setting, the Träger's e-mail switch for clients, do-not-disturb of counsellors. The mail carries the platform's frame, footer and unsubscribe link. Write it so it still makes sense if the notification is not read in the app.
 - Response `202` with `{ "id": "<notification id>" }`; `403` if the recipient is not allowed; `404` for an unknown app; `400` for an invalid body; `502` if UserService or Keycloak fails.
 
 AddonService forwards to UserService:
@@ -66,9 +80,9 @@ AddonService forwards to UserService:
 }
 ```
 
-`actions` is only sent when the add-on gave some; `params` is then always an object (empty without params).
+`actions` is only sent when the add-on gave some; `params` is then always an object (empty without params). `email` is only sent when the add-on gave one, as `{ "subject": {...}, "text": {...}, "button": {...} }`.
 
-UserService stores it as an Activity Timeline event of the new type `ADDON_NOTIFICATION` (family `system` unless a better existing family fits), payload = the fields above, and runs the same preference-driven delivery as other events (push and e-mail only if the recipient's settings allow it; `important: false` never sends e-mail). It never renders add-on text as HTML.
+UserService stores it as an Activity Timeline event of the new type `ADDON_NOTIFICATION` (family `system` unless a better existing family fits), payload = the fields above, and runs the same preference-driven delivery as other events (push and e-mail only if the recipient's settings allow it; `important: false` never sends e-mail). It never renders add-on text as HTML. Without `email` the mail is the neutral catalogue mail `mitteilung` with no add-on text in it; with `email` it is the mail `addon-nachricht`, whose subject, text and button label are the add-on's, escaped, with https addresses as links, and whose button leads to `url` or else to the web app route below on the Träger's own address.
 
 The web app renders `ADDON_NOTIFICATION` with the payload's title and text in the recipient's locale and an action target:
 - `asker.navigation` / `consultant.navigation`: route `/addons/<addon>/<appId>`

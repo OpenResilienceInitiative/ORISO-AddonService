@@ -27,6 +27,11 @@ import org.springframework.web.server.ResponseStatusException;
 /**
  * Notifications from add-ons. An add-on can only address the user of its token or, for a
  * counsellor in a session, that session's client; UserService decides how they are delivered.
+ *
+ * <p>An important notification may bring the add-on's own e-mail ({@code email}: subject, text and
+ * button label). The AddonService checks its shape and passes it on; UserService checks its content
+ * (plain text, links only as https) and sends it only to recipients who want e-mails for new
+ * messages.
  */
 @Service
 public class NotificationService {
@@ -37,6 +42,10 @@ public class NotificationService {
 
   private static final Logger log = LoggerFactory.getLogger(NotificationService.class);
   private static final Duration TIMEOUT = Duration.ofSeconds(10);
+  private static final int MAX_EMAIL_SUBJECT = 120;
+  private static final int MAX_EMAIL_TEXT = 2000;
+  private static final int MAX_EMAIL_BUTTON = 40;
+  private static final int MAX_EMAIL_URL = 2000;
 
   private final RestClient userService;
   private final String notificationsPath;
@@ -86,6 +95,7 @@ public class NotificationService {
       problems.add("target.slot is required");
     }
     problems.addAll(NotificationActions.problems(request.actions()));
+    problems.addAll(emailProblems(request));
     if (!problems.isEmpty()) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, String.join("; ", problems));
     }
@@ -122,6 +132,7 @@ public class NotificationService {
     payload.put("title", request.title());
     payload.put("text", request.text());
     putActions(payload, actions);
+    putEmail(payload, request.email());
     visibility.evict(recipientId, addon.name());
     return deliver(addon.name(), payload);
   }
@@ -157,6 +168,7 @@ public class NotificationService {
       payload.put("title", request.title());
       payload.put("text", request.text());
       putActions(payload, actions);
+      putEmail(payload, request.email());
       visibility.evict(counsellor.userId(), addon.name());
       ids.add(deliver(addon.name(), payload));
     }
@@ -180,6 +192,38 @@ public class NotificationService {
   private static void putActions(Map<String, Object> payload, List<Map<String, Object>> actions) {
     if (!actions.isEmpty()) {
       payload.put("actions", actions);
+    }
+  }
+
+  private static List<String> emailProblems(NotificationRequest request) {
+    Email email = request.email();
+    if (email == null) {
+      return List.of();
+    }
+    var problems = new ArrayList<String>();
+    if (!Boolean.TRUE.equals(request.important())) {
+      problems.add("email needs important: true, only important notifications are mailed");
+    }
+    problems.addAll(LocalizedText.problems("email.subject", email.subject(), MAX_EMAIL_SUBJECT));
+    problems.addAll(LocalizedText.problems("email.text", email.text(), MAX_EMAIL_TEXT));
+    problems.addAll(LocalizedText.problems("email.button", email.button(), MAX_EMAIL_BUTTON));
+    if (email.url() != null
+        && (!email.url().startsWith("https://") || email.url().length() > MAX_EMAIL_URL)) {
+      problems.add("email.url must be an https address of at most " + MAX_EMAIL_URL + " characters");
+    }
+    return problems;
+  }
+
+  private static void putEmail(Map<String, Object> payload, Email email) {
+    if (email != null) {
+      var mail = new LinkedHashMap<String, Object>();
+      mail.put("subject", email.subject());
+      mail.put("text", email.text());
+      mail.put("button", email.button());
+      if (email.url() != null) {
+        mail.put("url", email.url());
+      }
+      payload.put("email", mail);
     }
   }
 
@@ -228,7 +272,18 @@ public class NotificationService {
       Map<String, String> title,
       Map<String, String> text,
       Target target,
-      List<NotificationActions.Action> actions) {}
+      List<NotificationActions.Action> actions,
+      Email email) {}
 
   public record Target(String slot) {}
+
+  /**
+   * The add-on's own e-mail for an important notification: plain text per locale, and optionally
+   * the button's https address instead of the web app.
+   */
+  public record Email(
+      Map<String, String> subject,
+      Map<String, String> text,
+      Map<String, String> button,
+      String url) {}
 }

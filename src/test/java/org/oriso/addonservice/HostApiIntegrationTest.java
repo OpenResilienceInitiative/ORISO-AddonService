@@ -253,6 +253,80 @@ class HostApiIntegrationTest {
     assertThat(CORE.lastNotification).isEmpty();
   }
 
+  private static final String EMAIL =
+      """
+      { "subject": { "de": "Feedback zur Beratung", "en": "Feedback on your counselling" },
+        "text": { "de": "Hallo {{username}},\\n\\nbitte nehmen Sie an der Befragung teil." },
+        "button": { "de": "Zur Befragung" } }
+      """;
+
+  private static String withEmail(String notification, String email) {
+    return notification.substring(0, notification.lastIndexOf('}')) + ", \"email\": " + email + " }";
+  }
+
+  @Test
+  void forwardsTheAddonsOwnEmail() throws Exception {
+    String token = hostToken(CONSULTANT, 10L, 42L, "asker-7");
+    mvc.perform(
+            hostPost(
+                "/addons/host/notifications",
+                token,
+                withEmail(notification("asker", "client-page", "asker.navigation"), EMAIL)))
+        .andExpect(status().isAccepted());
+
+    JsonNode email = lastNotification().get("email");
+    assertThat(email.get("subject").get("en").asString()).isEqualTo("Feedback on your counselling");
+    assertThat(email.get("text").get("de").asString())
+        .isEqualTo("Hallo {{username}},\n\nbitte nehmen Sie an der Befragung teil.");
+    assertThat(email.get("button").get("de").asString()).isEqualTo("Zur Befragung");
+    assertThat(email.has("url")).isFalse();
+  }
+
+  @Test
+  void forwardsTheButtonAddressOfTheAddonsOwnEmail() throws Exception {
+    String token = hostToken(ASKER, null, null, null);
+    String email = EMAIL.replace("\"button\":", "\"url\": \"https://umfrage.example.org/s/17\", \"button\":");
+    mvc.perform(hostPost("/addons/host/notifications", token, withEmail(notification("self", "client-page", "asker.navigation"), email)))
+        .andExpect(status().isAccepted());
+    assertThat(lastNotification().get("email").get("url").asString()).isEqualTo("https://umfrage.example.org/s/17");
+  }
+
+  @Test
+  void sendsNoEmailWhenTheAddonGivesNone() throws Exception {
+    String token = hostToken(ASKER, null, null, null);
+    mvc.perform(hostPost("/addons/host/notifications", token, notification("self", "client-page", "asker.navigation")))
+        .andExpect(status().isAccepted());
+    assertThat(lastNotification().has("email")).isFalse();
+  }
+
+  @Test
+  void validatesTheAddonsOwnEmail() throws Exception {
+    String token = hostToken(ASKER, null, null, null);
+    String base = notification("self", "client-page", "asker.navigation");
+    var cases =
+        Map.of(
+            withEmail(base.replace("\"important\": true", "\"important\": false"), EMAIL),
+            "email needs important: true",
+            withEmail(base, EMAIL.replace("\"button\": { \"de\": \"Zur Befragung\" }", "\"button\": { \"en\": \"Go\" }")),
+            "email.button.de is required",
+            withEmail(base, EMAIL.replace("Feedback zur Beratung", "x".repeat(121))),
+            "email.subject.de is longer than 120",
+            withEmail(base, EMAIL.replace("bitte nehmen", "x".repeat(2001))),
+            "email.text.de is longer than 2000",
+            withEmail(base, EMAIL.replace("Zur Befragung", "x".repeat(41))),
+            "email.button.de is longer than 40",
+            withEmail(base, EMAIL.replace("\"button\":", "\"url\": \"http://example.org\", \"button\":")),
+            "email.url must be an https address");
+    for (var entry : cases.entrySet()) {
+      var refused =
+          mvc.perform(hostPost("/addons/host/notifications", token, entry.getKey()))
+              .andExpect(status().isBadRequest())
+              .andReturn();
+      assertThat(refused.getResolvedException()).hasMessageContaining(entry.getValue());
+    }
+    assertThat(CORE.lastNotification).isEmpty();
+  }
+
   @Test
   void answersBadGatewayWhenUserServiceFails() throws Exception {
     CORE.notificationStatus = 500;

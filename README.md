@@ -135,7 +135,11 @@ before it expires) and answers `202 {"id": ...}` with UserService's id, or 502 i
 or Keycloak fails. Optional `actions` (at most 2) are buttons with their own `label` (per locale,
 `de` required, max 40) and `target` (`appId`, `slot` with the same rules, optional `params`: at
 most 5 ids, keys `^[a-z][a-zA-Z0-9]{0,31}$`, values `^[A-Za-z0-9._:-]{1,64}$`); params end up in
-the recipient's feed in plain text, so never put personal data in them. Details in the contract.
+the recipient's feed in plain text, so never put personal data in them. Optional `email`
+(only with `important: true`) is the add-on's own mail: `subject` (max 120), `text` (max 2000) and `button`
+(max 40), plain text per locale with `de` required, and optional `url`, the button's own https
+address. Links in the text must be https addresses; UserService refuses other links, user info in
+links and placeholders other than `{{username}}`. Details in the contract.
 
 **`recipient: "counsellors"`** (notifications): the counsellors of the token's client (a client's
 own token, or a counsellor's token with a verified session), within the token's agency and, with a
