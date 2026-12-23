@@ -62,6 +62,37 @@ class ManifestValidatorTest {
         .containsExactly("app 'c' visibility must be 'static' or 'dynamic'");
   }
 
+  private static AddonManifest.App withAdmin(String id, String admin, String... slots) {
+    return new AddonManifest.App(id, Map.of("de", "Titel"), List.of(slots), null, null, null, null, admin);
+  }
+
+  @Test
+  void acceptsPlatformOrTenantAdminOnlyOnAdminPages() {
+    var apps =
+        List.of(
+            withAdmin("a", "platform", "admin.page"),
+            withAdmin("b", "tenant", "admin.page"),
+            withAdmin("f", "platform", "admin.navigation"),
+            withAdmin("g", "platform", "admin.page", "admin.navigation"),
+            withAdmin("c", "agency", "admin.page"),
+            withAdmin("d", "platform", "admin.page", "consultant.navigation"),
+            withAdmin("e", "platform", "asker.navigation"));
+    assertThat(ManifestValidator.problems(manifest("demo", "oriso-addon/v1", "/ui/e.js", apps)))
+        .containsExactly(
+            "app 'c' admin must be 'platform' or 'tenant'",
+            "app 'd' with admin must use only the slots 'admin.page' and 'admin.navigation'",
+            "app 'e' with admin must use only the slots 'admin.page' and 'admin.navigation'");
+  }
+
+  @Test
+  void reportsANullSlotOfAnAdminAppInsteadOfThrowing() {
+    var app = new AddonManifest.App("a", Map.of("de", "Titel"), Arrays.asList("admin.page", null), null, null, null, null, "platform");
+    assertThat(ManifestValidator.problems(manifest("demo", "oriso-addon/v1", "/ui/e.js", List.of(app))))
+        .containsExactly(
+            "app 'a' with admin must use only the slots 'admin.page' and 'admin.navigation'",
+            "app 'a' uses unknown slot 'null'");
+  }
+
   @Test
   void acceptsAValidManifest() {
     var valid = manifest("digisucht-tools", "oriso-addon/v1", "/ui/entry.js", List.of(app("goals", "asker.navigation")));
