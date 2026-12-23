@@ -102,6 +102,7 @@ class LifecycleIntegrationTest {
       assertThat(jwt.getAudience()).containsExactly("demo");
       assertThat(jwt.getClaimAsStringList("roles")).containsExactly(AddonTokenIssuer.SERVICE_ROLE);
       assertThat(((Number) jwt.getClaim("tenantId")).longValue()).isEqualTo(1L);
+      assertThat(jwt.getClaims()).doesNotContainKeys("eventId", "sessionId", "consultantId");
     });
     assertThat(deliveries.findByEventId("ev-1")).singleElement().satisfies(row -> {
       assertThat(row.getDeliveredAt()).isNotNull();
@@ -182,14 +183,30 @@ class LifecycleIntegrationTest {
         """;
     assertThat(events.accept(interaction)).isEqualTo(1);
     assertThat(dispatcher.dispatch()).isEqualTo(1);
-    assertThat(FINDER.events).singleElement().satisfies(request ->
-        assertThat(json.readTree(request.get("body")))
-            .isEqualTo(
-                json.readTree(
-                    """
-                    {"id":"ev-i","type":"session.interaction","occurredAt":"2026-11-17T10:00:00Z","tenantId":1,
-                     "sessionId":16,"agencyId":10,"consultantId":"consultant-1","interactionType":"video_call"}
-                    """)));
+    assertThat(FINDER.events).singleElement().satisfies(request -> {
+      assertThat(json.readTree(request.get("body")))
+          .isEqualTo(
+              json.readTree(
+                  """
+                  {"id":"ev-i","type":"session.interaction","occurredAt":"2026-11-17T10:00:00Z","tenantId":1,
+                   "sessionId":16,"agencyId":10,"consultantId":"consultant-1","interactionType":"video_call"}
+                  """));
+      Jwt jwt = issuer.decoder().decode(request.get("authorization").substring("Bearer ".length()));
+      assertThat(jwt.getClaimAsStringList("roles")).containsExactly(AddonTokenIssuer.SERVICE_ROLE);
+      assertThat(jwt.getClaimAsString("eventId")).isEqualTo("ev-i");
+      assertThat(((Number) jwt.getClaim("sessionId")).longValue()).isEqualTo(16L);
+      assertThat(((Number) jwt.getClaim("agencyId")).longValue()).isEqualTo(10L);
+      assertThat(jwt.getClaimAsString("consultantId")).isEqualTo("consultant-1");
+      assertThat(jwt.getClaims()).doesNotContainKey("askerId");
+    });
+
+    FINDER.events.clear();
+    assertThat(events.accept(interaction.replace("ev-i", "ev-n").replace("\"consultantId\":\"consultant-1\",", ""))).isEqualTo(1);
+    assertThat(dispatcher.dispatch()).isEqualTo(1);
+    assertThat(FINDER.events).singleElement().satisfies(request -> {
+      Jwt jwt = issuer.decoder().decode(request.get("authorization").substring("Bearer ".length()));
+      assertThat(jwt.getClaims()).doesNotContainKeys("eventId", "sessionId", "consultantId");
+    });
 
     assertThat(events.accept(interaction.replace("ev-i", "ev-j").replace("video_call", "chat"))).isZero();
     assertThat(events.accept(interaction.replace("ev-i", "ev-k").replace("\"sessionId\":16,", ""))).isZero();

@@ -50,6 +50,10 @@ public class EventDelivery {
   @Column(name = "last_error", length = 255)
   private String lastError;
 
+  // Written only by EventDeliveryRepository.markNotified, so saving a delivery never resets it.
+  @Column(name = "notified_at", insertable = false, updatable = false)
+  private Instant notifiedAt;
+
   protected EventDelivery() {}
 
   public EventDelivery(
@@ -109,6 +113,10 @@ public class EventDelivery {
 
   public String getLastError() {
     return lastError;
+  }
+
+  public Instant getNotifiedAt() {
+    return notifiedAt;
   }
 
   void delivered(Instant at) {

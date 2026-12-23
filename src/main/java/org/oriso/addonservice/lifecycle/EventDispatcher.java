@@ -5,6 +5,7 @@ import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import org.oriso.addonservice.config.AddonProperties;
 import org.oriso.addonservice.registry.AddonRegistry;
 import org.oriso.addonservice.registry.RegisteredAddon;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Delivers queued lifecycle events: {@code POST <add-on><addonPath>} with the event as body and a
@@ -36,6 +39,7 @@ public class EventDispatcher {
   private final AddonRegistry registry;
   private final AddonTokenIssuer tokens;
   private final Clock clock;
+  private final JsonMapper json;
   private final RestClient http;
 
   public EventDispatcher(
@@ -43,12 +47,14 @@ public class EventDispatcher {
       EventDeliveryRepository deliveries,
       AddonRegistry registry,
       AddonTokenIssuer tokens,
-      Clock clock) {
+      Clock clock,
+      JsonMapper json) {
     this.properties = properties.lifecycle();
     this.deliveries = deliveries;
     this.registry = registry;
     this.tokens = tokens;
     this.clock = clock;
+    this.json = json;
     var requestFactory =
         new JdkClientHttpRequestFactory(
             HttpClient.newBuilder().connectTimeout(this.properties.timeout()).build());
@@ -87,7 +93,7 @@ public class EventDispatcher {
     try {
       http.post()
           .uri(target(addon.get()))
-          .header("Authorization", "Bearer " + tokens.issueForService(delivery.getAddonName(), tenant(delivery)))
+          .header("Authorization", "Bearer " + token(delivery))
           .contentType(MediaType.APPLICATION_JSON)
           .body(delivery.getPayload())
           .retrieve()
@@ -131,6 +137,41 @@ public class EventDispatcher {
   private URI target(RegisteredAddon addon) {
     String base = addon.baseUrl().toString().replaceAll("/+$", "");
     return URI.create(base + properties.addonPath());
+  }
+
+  private String token(EventDelivery delivery) {
+    return eventScope(delivery)
+        .map(scope -> tokens.issueForEvent(delivery.getAddonName(), tenant(delivery), scope))
+        .orElseGet(() -> tokens.issueForService(delivery.getAddonName(), tenant(delivery)));
+  }
+
+  /** A session interaction with a counsellor scopes the token to that event, session and counsellor. */
+  private Optional<AddonTokenIssuer.EventScope> eventScope(EventDelivery delivery) {
+    if (!LifecycleEvents.SESSION_INTERACTION.equals(delivery.getEventType())) {
+      return Optional.empty();
+    }
+    JsonNode event;
+    try {
+      event = json.readTree(delivery.getPayload());
+    } catch (RuntimeException e) {
+      return Optional.empty();
+    }
+    JsonNode sessionId = event.get("sessionId");
+    JsonNode consultantId = event.get("consultantId");
+    JsonNode agencyId = event.get("agencyId");
+    if (sessionId == null
+        || !sessionId.canConvertToLong()
+        || consultantId == null
+        || !consultantId.isString()
+        || consultantId.asString().isBlank()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new AddonTokenIssuer.EventScope(
+            delivery.getEventId(),
+            sessionId.asLong(),
+            agencyId != null && agencyId.canConvertToLong() ? agencyId.asLong() : null,
+            consultantId.asString()));
   }
 
   /** Service tokens need a Träger; events without one (should not happen) go out for the platform. */

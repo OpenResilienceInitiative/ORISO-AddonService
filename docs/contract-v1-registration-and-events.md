@@ -131,3 +131,7 @@ contains:
   appointment has no kind). Both are optional; an invalid value is left out and the event is still
   delivered. Other interaction types never carry them.
 - Events that break these rules are logged and dropped.
+- A `session.interaction` with a `consultantId` is delivered with an event-scoped service token
+  (`eventId`, `sessionId`, `agencyId`, `consultantId`); with it the add-on may notify that
+  counsellor once (recipient `event-consultant`, see
+  [contract-v1-notifications-audit-calendar.md](contract-v1-notifications-audit-calendar.md), 1.1).
