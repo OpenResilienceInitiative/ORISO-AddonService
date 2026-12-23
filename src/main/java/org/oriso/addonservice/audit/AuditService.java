@@ -16,6 +16,7 @@ import org.oriso.addonservice.host.HostToken;
 import org.oriso.addonservice.host.LocalizedText;
 import org.oriso.addonservice.host.NotificationService;
 import org.oriso.addonservice.registry.RegisteredAddon;
+import org.oriso.addonservice.token.AddonTokenIssuer;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +77,33 @@ public class AuditService {
             token.sessionId(),
             subject(token, request.subject()));
     return repository.save(entry).getId();
+  }
+
+  /**
+   * Records that an add-on notified a user with its own token: no user called, so the entry names
+   * the add-on as the actor and the recipient as the subject.
+   */
+  @Transactional
+  public void recordOwnNotification(
+      String addon, String appId, long tenantId, String recipientId, Object notificationId) {
+    var summary =
+        Map.of(
+            "de", "Benachrichtigung ohne Nutzeranfrage gesendet (" + notificationId + ")",
+            "en", "Notification sent without a user request (" + notificationId + ")");
+    repository.save(
+        new AddonAuditEntry(
+            clock.instant(),
+            addon,
+            appId,
+            "addon.notification.sent",
+            json.writeValueAsString(summary),
+            AddonTokenIssuer.ADDON_SUBJECT_PREFIX + addon,
+            null,
+            json.writeValueAsString(List.of(AddonTokenIssuer.ADDON_ROLE)),
+            tenantId,
+            null,
+            null,
+            recipientId));
   }
 
   @Transactional(readOnly = true)

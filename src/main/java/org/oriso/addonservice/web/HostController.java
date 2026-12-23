@@ -23,7 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Host API for add-on backends. They authenticate with the token the AddonService gave them, so
- * every answer is scoped to the add-on, Träger and agency of that token.
+ * every answer is scoped to the add-on, Träger and agency of that token. The add-on's own token
+ * (POST /addons/service-token) has no user: it reaches gates, settings and notifications to a user
+ * by id, nothing that reads or records for a user.
  */
 @RestController
 public class HostController {
@@ -75,7 +77,11 @@ public class HostController {
   @PostMapping("/addons/host/notifications")
   public ResponseEntity<Object> notify(
       @AuthenticationPrincipal Jwt jwt, @RequestBody NotificationService.NotificationRequest request) {
-    HostToken token = HostToken.from(jwt).requireUser();
+    // A user's token, or the add-on's own token for recipient 'user' (NotificationService checks).
+    HostToken token = HostToken.from(jwt);
+    if (!token.isAddon()) {
+      token.requireUser();
+    }
     Object result = notifications.send(addonOf(token), token, request);
     return ResponseEntity.accepted()
         .body(result instanceof List<?> ids ? Map.of("ids", ids) : new Created(result));

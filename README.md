@@ -26,7 +26,8 @@ discovered by the platform and enabled per Träger. Design: ADR-031 (draft,
 | `GET /admin/audit?tenantId=&addon=&from=&to=&page=&size=` | admins | Audit entries of add-ons, newest first (see below) |
 | `GET /calendar?from=&to=` | logged-in users | Calendar entries of the caller's add-ons (see below) |
 | `GET /host/settings` | add-on backends | Effective settings (defaults, Träger, agency) for the add-on, Träger and agency of the add-on token |
-| `POST /host/notifications` | add-on backends | Notification to the token's user or the session's client, delivered by UserService |
+| `POST /service-token` | add-on backends | The add-on's own token for one Träger, for calls without a user (see below) |
+| `POST /host/notifications` | add-on backends | Notification to the token's user or the session's client, or with the add-on's own token to a user by id; delivered by UserService |
 | `POST /host/audit` | add-on backends | Append-only audit entry |
 | `GET /host/gates` | add-on backends | Core gates for the token's Träger: today the DPA gate (`status`, `signed`, `newCounsellingAllowed`, `renewalGraceActive`, `signingDeadlineAt`); the add-on decides what a closed gate means for it |
 | `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency; with the manifest's `context: ["client.profile"]`, also the client profile of a counsellor's case |
@@ -141,6 +142,28 @@ the recipient's feed in plain text, so never put personal data in them. Details 
 own token, or a counsellor's token with a verified session), within the token's agency and, with a
 session in the token, that session; one notification each, without the caller. Answers
 `202 {"ids": [...]}`. Needs a slot counsellors can open.
+
+**The add-on's own token** (`POST /addons/service-token`, body `{"tenantId": 1}`): for work an
+add-on does on its own schedule, such as an invitation six months after a survey. The add-on proves
+who it is in the `Authorization` header:
+
+- In the cluster, with a token of its pod's service account for the audience
+  `oriso-addonservice` (a projected service account token). The service account must be in the
+  add-on namespace and named like the add-on (`befragungen`); the AddonService checks the token
+  with a TokenReview, so its own service account needs `create` on `tokenreviews` in the cluster
+  (ORISO-Helm grants it with Kubernetes discovery).
+- Outside the cluster (static add-ons), with a secret from `ADDONS_SERVICEACCESS_STATICSECRETS_<ADDON>`
+  (at least 32 characters).
+
+The answer is `{"token": "...", "expiresIn": 300}`: a token with role `addon`, no user, for the add-on
+and Träger; 401 for an unknown credential, 403 when the add-on is not on for the Träger. With it
+the add-on reaches `GET /host/gates`, `GET /host/settings` and `POST /host/notifications` with
+`"recipient": "user", "userId": "..."` (only there, and only with this token): navigation slots
+only, since there is no session; UserService checks that the user belongs to the Träger and can
+open the slot. Each of these notifications is recorded in the audit log (action
+`addon.notification.sent`, actor `addon:<name>`, subject the recipient), and an add-on may send
+`ADDONS_SERVICEACCESS_NOTIFICATIONSPERDAY` of them per Träger and day (429 beyond, counted per
+replica). Context and audit entries need a user and answer 403.
 
 **`GET /host/gates`** and **`GET /host/context`** read the TenantService
 (`/tenantadmin/{id}/dpa/gate`) and UserService (`/users/addon-context`) with the technical client
@@ -309,6 +332,10 @@ leads to the app's main page. Details in
 | `ADDONS_PUBLICGATEWAY_TOKENTTL` | `1m` | Lifetime of the anonymous add-on token |
 | `ADDONS_PUBLICGATEWAY_MAXBODYSIZE` | `1MB` | Request body of the public API |
 | `ADDONS_PUBLICGATEWAY_CACHETTL` | `30s` | Cache of the registration add-on per Träger |
+| `ADDONS_SERVICEACCESS_AUDIENCE` | `oriso-addonservice` | Audience of the add-ons' service account tokens |
+| `ADDONS_SERVICEACCESS_TOKENTTL` | `5m` | Lifetime of an add-on's own token |
+| `ADDONS_SERVICEACCESS_STATICSECRETS_<ADDON>` | | Secret of a static add-on for its own token (development) |
+| `ADDONS_SERVICEACCESS_NOTIFICATIONSPERDAY` | `2000` | Notifications per add-on, Träger and day with its own token |
 
 ## Demo add-on
 

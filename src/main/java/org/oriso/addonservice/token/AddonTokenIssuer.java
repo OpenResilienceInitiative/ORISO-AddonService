@@ -58,6 +58,12 @@ public class AddonTokenIssuer {
   /** Role of the AddonService itself, in tokens for calls without a user (statistics). */
   public static final String SERVICE_ROLE = "addon-service";
 
+  /** Role of an add-on acting on its own, without a user (POST /addons/service-token). */
+  public static final String ADDON_ROLE = "addon";
+
+  /** Subject prefix of an add-on's own token; never a user id, which has no colon. */
+  public static final String ADDON_SUBJECT_PREFIX = "addon:";
+
   public String issue(String addon, Caller caller, Long agencyId) {
     return issue(addon, caller, agencyId, null, null);
   }
@@ -85,6 +91,25 @@ public class AddonTokenIssuer {
   /** Token for the AddonService's own calls to an add-on, scoped to one Träger. */
   public String issueForService(String addon, long tenantId) {
     return sign(baseClaims(addon, "addonservice").claim("roles", List.of(SERVICE_ROLE)).claim("tenantId", tenantId));
+  }
+
+  /**
+   * Token an add-on gets for itself, for host calls without a user, scoped to one Träger.
+   *
+   * @param ttl shorter than user tokens' on purpose: the add-on asks for a new one when it needs it
+   */
+  public String issueForAddon(String addon, long tenantId, Duration ttl) {
+    Instant now = clock.instant();
+    var claims =
+        JwtClaimsSet.builder()
+            .issuer(properties.issuer())
+            .audience(List.of(addon))
+            .subject(ADDON_SUBJECT_PREFIX + addon)
+            .issuedAt(now)
+            .expiresAt(now.plus(ttl))
+            .claim("roles", List.of(ADDON_ROLE))
+            .claim("tenantId", tenantId);
+    return sign(claims);
   }
 
   /** Token for a visitor without an account during registration: no subject, no user claims. */
