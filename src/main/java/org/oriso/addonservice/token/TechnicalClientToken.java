@@ -26,13 +26,13 @@ public class TechnicalClientToken {
   private final RestClient keycloak;
   private Cached cached;
 
-  public TechnicalClientToken(AddonProperties properties, Clock clock) {
+  public TechnicalClientToken(AddonProperties properties, Clock clock, RestClient.Builder restClient) {
     this.properties = properties.technicalClient();
     this.clock = clock;
     var requestFactory =
         new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(TIMEOUT).build());
     requestFactory.setReadTimeout(TIMEOUT);
-    this.keycloak = RestClient.builder().requestFactory(requestFactory).build();
+    this.keycloak = restClient.requestFactory(requestFactory).build();
   }
 
   public synchronized String get() {

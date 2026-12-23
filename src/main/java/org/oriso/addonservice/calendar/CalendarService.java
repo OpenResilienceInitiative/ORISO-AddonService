@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.config.SafeErrors;
 import org.oriso.addonservice.enablement.EnablementService;
 import org.oriso.addonservice.host.LocalizedText;
 import org.oriso.addonservice.manifest.AddonManifest;
@@ -89,7 +90,7 @@ public class CalendarService {
         entries.addAll(request.entries.join());
       } catch (RuntimeException e) {
         Throwable cause = e.getCause() == null ? e : e.getCause();
-        log.warn("Calendar of {} not available: {}", request.addon.name(), cause.toString());
+        log.warn("Calendar of {} not available: {}", request.addon.name(), SafeErrors.describe(cause));
         errors.add(request.addon.name());
       }
     }

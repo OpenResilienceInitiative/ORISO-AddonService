@@ -33,6 +33,25 @@ class ManifestValidatorTest {
   }
 
   @Test
+  void acceptsOnlyKnownContext() {
+    var apps = List.of(app("goals", "consultant.session"));
+    var base = manifest("demo", "oriso-addon/v1", "/ui/e.js", apps);
+    var known = withContext(base, List.of("client.profile"));
+    var unknown = withContext(base, List.of("client.profile", "client.email"));
+
+    assertThat(ManifestValidator.problems(known)).isEmpty();
+    assertThat(known.wantsClientProfile()).isTrue();
+    assertThat(base.wantsClientProfile()).isFalse();
+    assertThat(ManifestValidator.problems(unknown)).containsExactly("context 'client.email' is unknown, known: client.profile");
+  }
+
+  private static AddonManifest withContext(AddonManifest m, List<String> context) {
+    return new AddonManifest(
+        m.name(), m.version(), m.contract(), m.react(), m.apps(), m.ui(), m.settings(), m.stats(), m.export(),
+        m.events(), m.health(), m.calendar(), m.readme(), context);
+  }
+
+  @Test
   void acceptsStaticOrDynamicVisibilityOnly() {
     var apps =
         List.of(

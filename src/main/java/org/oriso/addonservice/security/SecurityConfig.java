@@ -1,5 +1,6 @@
 package org.oriso.addonservice.security;
 
+import jakarta.servlet.DispatcherType;
 import org.oriso.addonservice.token.AddonTokenIssuer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,6 +50,10 @@ public class SecurityConfig {
         .authorizeHttpRequests(
             authorize ->
                 authorize
+                    // Let the servlet container render the original error status. A direct
+                    // request to /error is still subject to the authentication rule below.
+                    .dispatcherTypeMatchers(DispatcherType.ERROR)
+                    .permitAll()
                     .requestMatchers("/actuator/health/**", "/actuator/health")
                     .permitAll()
                     .requestMatchers("/addons/.well-known/jwks.json")

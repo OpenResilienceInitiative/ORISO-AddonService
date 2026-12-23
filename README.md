@@ -29,7 +29,7 @@ discovered by the platform and enabled per Träger. Design: ADR-031 (draft,
 | `POST /host/notifications` | add-on backends | Notification to the token's user, the session's client, the client's counsellors or the counsellor of a lifecycle event, delivered by UserService |
 | `POST /host/audit` | add-on backends | Append-only audit entry |
 | `GET /host/gates` | add-on backends | Core gates for the token's Träger: today the DPA gate (`status`, `signed`, `newCounsellingAllowed`, `renewalGraceActive`, `signingDeadlineAt`); the add-on decides what a closed gate means for it |
-| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency |
+| `GET /host/context?subject=self\|asker` | add-on backends | Sessions (agency, counsellor, status), agencies and counsellors of the token's user or client, from UserService; within the token's Träger and, with an agency in the token, that agency; with the manifest's `context: ["client.profile"]`, also the client profile of a counsellor's case |
 
 ingress-nginx rewrites `/service/addons/...` to `/addons/...`, like the other services.
 
@@ -132,7 +132,10 @@ locale with `de` required. `appId` must be an app of the add-on (404 otherwise) 
 passed on. The AddonService forwards to UserService `POST /users/event-notifications/addon`
 with a Keycloak client-credentials token of the backend-technical client (cached until 30 s
 before it expires) and answers `202 {"id": ...}` with UserService's id, or 502 if UserService
-or Keycloak fails.
+or Keycloak fails. Optional `actions` (at most 2) are buttons with their own `label` (per locale,
+`de` required, max 40) and `target` (`appId`, `slot` with the same rules, optional `params`: at
+most 5 ids, keys `^[a-z][a-zA-Z0-9]{0,31}$`, values `^[A-Za-z0-9._:-]{1,64}$`); params end up in
+the recipient's feed in plain text, so never put personal data in them. Details in the contract.
 
 **`recipient: "counsellors"`** (notifications): the counsellors of the token's client (a client's
 own token, or a counsellor's token with a verified session), within the token's agency and, with a
@@ -154,6 +157,24 @@ notified again. Answers `202 {"id": ...}`.
 (`/tenantadmin/{id}/dpa/gate`) and UserService (`/users/addon-context`) with the technical client
 token and cache the answers briefly (`addons.tenant-service.cache-ttl`, `addons.user-service.context-cache-ttl`).
 
+**Client profile in `GET /host/context`**: an add-on that lists `client.profile` in the manifest's
+`context` gets `clientProfile` when the token is a counsellor's with a session and client (the
+AddonService checked the counsellor's access to the session when it issued the token) and the
+subject is that client. It holds what the counsellor's client profile in ORISO shows for that
+session, read from UserService (`/users/addon-context/client-profile`):
+
+```json
+{"clientProfile": {"sessionId": 42, "username": "ratsuchend-42", "displayName": null,
+  "consultingType": 1, "topic": {"id": 7, "name": "Alkohol"}, "postcode": null, "age": "3", "state": "10"}}
+```
+
+`age` and `state` are the stored registration codes; read them with `consultingType` like the web
+app does (`0`: addiction age groups, otherwise U25 ages and German states). `postcode` is set only
+for consulting type `0`, where the profile shows it. Empty values are `null`. No e-mail address and
+no other account data. Without the opt-in, outside a counsellor's case, or when UserService has no
+answer (older version, not reachable), `clientProfile` is missing and the rest of the context is
+answered as before.
+
 ## Lifecycle events
 
 With `ADDONS_LIFECYCLE_ENABLED=true` and `SPRING_RABBITMQ_*` set, the AddonService binds a durable
@@ -172,10 +193,14 @@ with an error log after 7 days. Handlers must be idempotent and accept unknown i
 {"id":"…","type":"session.deleted","occurredAt":"…","tenantId":1,"sessionId":16,"askerId":"…","agencyId":0}
 {"id":"…","type":"user.registered","occurredAt":"…","tenantId":1,"userId":"…","registrationRef":"…"}
 {"id":"…","type":"session.interaction","occurredAt":"…","tenantId":1,"sessionId":16,"agencyId":10,"consultantId":"…","interactionType":"message|call|video_call|appointment"}
+{"id":"…","type":"session.interaction","occurredAt":"…","tenantId":1,"sessionId":16,"agencyId":10,"consultantId":"…","interactionType":"appointment","durationMinutes":50,"appointmentKind":"onsite|video|phone|chat"}
 ```
 
 For `user.registered` and `session.interaction` only these fields are forwarded; events without
-`userId`, without `sessionId` or with another `interactionType` are dropped.
+`userId`, without `sessionId` or with another `interactionType` are dropped. `durationMinutes`
+(whole minutes, 1 to 1440) and `appointmentKind` are optional and only forwarded with
+`interactionType` `appointment`; `occurredAt` is then the appointment's start. An invalid value is
+left out, the event is still delivered.
 
 **`POST /host/audit`**: `action` matches `[a-z0-9._-]{1,64}`, `summary` is plain text per locale
 (`de` required, max 300), `subject` is `self`, `asker` (403 without `askerId` in the token) or
@@ -249,6 +274,10 @@ passes the Markdown on unrendered; the admin UI sanitizes it.
 `addons.readme.allowed-hosts` like `readme`, `caption` an optional localized text. Otherwise the
 manifest is invalid. The browser of the admin loads the images directly from that host.
 
+`context` (optional) lists the personal context the add-on needs beyond sessions and
+counsellors. Known today: `client.profile` (see Host API). Unknown entries make the manifest
+invalid, so an add-on only gets personal data it asked for and an admin can see it in the manifest.
+
 `icon` (optional, per app) is a monochrome SVG below `/ui/` (ending in `.svg`, no `..`, at most
 200 characters), served by the add-on and exposed in the registry and admin output as
 `/service/addons/<name>/ui/icons/goals.svg`.
@@ -266,6 +295,12 @@ Slots and who sees them:
 | `consultant.session`, `consultant.session-menu`, `consultant.asker-profile` | `consultant`, with a verified session |
 | `admin.page` | `tenant-admin`, `single-tenant-admin`, `agency-admin`, `restricted-agency-admin` |
 | `registration.agency-finder` | visitors without an account (never in `/registry`) |
+
+Apps on their own page and in the side panel of a case get their own location in the browser URL
+and history (props `location` and `navigateApp`, `/addons/<addon>/<app>/<path>` or
+`addonPath=<path>`): back goes one view back, a reload keeps the view, and the navigation entry
+leads to the app's main page. Details in
+[contract-v1-location-and-history.md](docs/contract-v1-location-and-history.md).
 
 ## Configuration
 

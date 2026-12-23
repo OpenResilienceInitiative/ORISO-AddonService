@@ -1,0 +1,42 @@
+<configuration>
+  <!-- JSON to stdout, the shape the SigNoz node agent parses (ORISO-Helm files/signoz/otel-agent-config.yaml):
+       top-level traceId/spanId from the MDC, log.level, log.logger, serviceName. Same layout as UserService. -->
+  <springProfile name="!test">
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+      <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+        <!-- Database errors quote stored or submitted values: log the error code and the key, not the value. -->
+        <jsonGeneratorDecorator class="net.logstash.logback.mask.MaskingJsonGeneratorDecorator">
+          <valueMask>
+            <value>(?s)(Duplicate entry '|ncorrect [\w ]{0,30}value: ').*?(?=' for key|' for column|'(?:\n|\\n|\r|\]|\)|$)|$)</value>
+            <mask>$1***</mask>
+          </valueMask>
+        </jsonGeneratorDecorator>
+        <providers>
+          <mdc/>
+          <pattern>
+            <pattern>
+              {
+              "serviceName": "addon-service",
+              "timestamp": "%date{yyyy-MM-dd'T'HH:mm:ss.SSS'Z',UTC}",
+              "log": {
+              "level": "%level",
+              "logger": "%logger",
+              "message": "%message",
+              "thread": "%thread",
+              "stack": "%replace(%replace(%rEx){'\n','\\\\n'}){'\t','\\\\t'}"
+              }
+              }
+            </pattern>
+          </pattern>
+        </providers>
+      </encoder>
+    </appender>
+    <root level="INFO">
+      <appender-ref ref="STDOUT"/>
+    </root>
+  </springProfile>
+
+  <springProfile name="test">
+    <include resource="org/springframework/boot/logging/logback/base.xml"/>
+  </springProfile>
+</configuration>

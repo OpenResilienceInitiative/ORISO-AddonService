@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.config.SafeErrors;
 import org.oriso.addonservice.manifest.AddonManifest;
 import org.oriso.addonservice.registry.RegisteredAddon;
 import org.oriso.addonservice.security.Caller;
@@ -80,7 +81,7 @@ public class VisibilityService {
             result.put(addon.name(), apps);
           } catch (RuntimeException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
-            log.warn("Visibility of {} not available, hiding its dynamic apps: {}", addon.name(), cause.toString());
+            log.warn("Visibility of {} not available, hiding its dynamic apps: {}", addon.name(), SafeErrors.describe(cause));
             result.put(addon.name(), Map.of());
           }
         });

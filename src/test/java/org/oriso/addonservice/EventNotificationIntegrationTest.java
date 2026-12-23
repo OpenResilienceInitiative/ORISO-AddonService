@@ -134,6 +134,27 @@ class EventNotificationIntegrationTest {
   }
 
   @Test
+  void passesTheActionButtonsOnAndChecksThemBeforeClaimingTheEvent() throws Exception {
+    String token = eventToken("ev-actions", 42, 10L);
+    String actions =
+        """
+        , "actions": [ { "label": { "de": "Hat stattgefunden" },
+          "target": { "appId": "%s", "slot": "consultant.session", "params": { "outcome": "held" } } } ] }
+        """;
+    String body = NOTIFICATION.substring(0, NOTIFICATION.lastIndexOf('}'));
+
+    notify(token, body + actions.formatted("unknown")).andExpect(status().is4xxClientError());
+    assertThat(CORE.notifications).isEmpty();
+
+    notify(token, body + actions.formatted("case-panel")).andExpect(status().isAccepted());
+    assertThat(CORE.notifications).singleElement().satisfies(sent -> {
+      var action = json.readTree(sent).get("actions").get(0);
+      assertThat(action.get("label").get("de").asString()).isEqualTo("Hat stattgefunden");
+      assertThat(action.get("target").get("params").get("outcome").asString()).isEqualTo("held");
+    });
+  }
+
+  @Test
   void notifiesAtMostOncePerEvent() throws Exception {
     String token = eventToken("ev-2", 42, 10L);
     notify(token, NOTIFICATION).andExpect(status().isAccepted());

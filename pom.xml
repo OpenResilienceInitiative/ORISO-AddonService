@@ -25,12 +25,13 @@
 
     <properties>
         <java.version>21</java.version>
-        <!-- Versions above Spring Boot's managed ones for fixed CVEs, aligned with ORISO-TenantService. -->
-        <tomcat.version>11.0.25</tomcat.version>
+        <!-- Keep the embedded servlet container and Netty aligned with ORISO-UserService
+             until the Spring Boot BOM provides these patch levels or newer. -->
+        <tomcat.version>11.0.29</tomcat.version>
+        <netty.version>4.2.18.Final</netty.version>
         <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
         <jackson-bom.version>3.1.7</jackson-bom.version>
         <httpcore5.version>5.4.3</httpcore5.version>
-        <netty.version>4.2.17.Final</netty.version>
         <micrometer.version>1.16.6</micrometer.version>
         <rabbit-amqp-client.version>5.34.0</rabbit-amqp-client.version>
     </properties>
@@ -63,6 +64,22 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Traces and metrics over OTLP to SigNoz; off until the chart sets the endpoints (application.yml). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-opentelemetry</artifactId>
+        </dependency>
+        <!-- The auto-configured RestClient.Builder: calls to platform services carry the trace context. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
+        </dependency>
+        <!-- JSON logs with traceId/spanId, the shape the SigNoz node agent parses (logback-spring.xml). -->
+        <dependency>
+            <groupId>net.logstash.logback</groupId>
+            <artifactId>logstash-logback-encoder</artifactId>
+            <version>8.1</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

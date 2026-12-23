@@ -54,6 +54,11 @@ public final class ManifestValidator {
     if (manifest.readme() != null && !isAllowedUrl(manifest.readme(), readmeHosts)) {
       problems.add("readme must be an https URL on " + String.join(", ", readmeHosts));
     }
+    for (var context : manifest.context()) {
+      if (!AddonManifest.KNOWN_CONTEXT.contains(context)) {
+        problems.add("context '" + context + "' is unknown, known: " + String.join(", ", AddonManifest.KNOWN_CONTEXT));
+      }
+    }
     if (manifest.apps().isEmpty()) {
       problems.add("at least one app is required");
     }

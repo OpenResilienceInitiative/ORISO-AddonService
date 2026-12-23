@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -55,7 +56,8 @@ class SessionAccessTest {
                 Duration.ofSeconds(60),
                 "/users/event-notifications/addon",
                 "/users/addon-context",
-                Duration.ofSeconds(30)),
+                Duration.ofSeconds(30),
+                "/users/addon-context/client-profile"),
             null,
             null,
             null,
@@ -63,7 +65,7 @@ class SessionAccessTest {
             null,
             null,
             null);
-    sessions = new SessionAccess(properties, Clock.systemUTC());
+    sessions = new SessionAccess(properties, Clock.systemUTC(), RestClient.builder());
   }
 
   @AfterEach

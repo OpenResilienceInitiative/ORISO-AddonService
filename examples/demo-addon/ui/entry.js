@@ -15,9 +15,21 @@ const card = {
 	lineHeight: 1.5
 };
 
+const link = { background: 'none', border: 0, padding: 0, color: 'var(--m3-primary, #009fe3)', cursor: 'pointer' };
+
+// The view lives in the host's URL and history where the host passes a location, else in state.
+function useView(props) {
+	const [own, setOwn] = React.useState('');
+	if (props.location && props.navigateApp) {
+		return [props.location.path, props.navigateApp];
+	}
+	return [own, setOwn];
+}
+
 function DemoApp(props) {
 	const [answer, setAnswer] = React.useState(null);
 	const [error, setError] = React.useState(null);
+	const [view, go] = useView(props);
 
 	React.useEffect(() => {
 		let active = true;
@@ -35,6 +47,15 @@ function DemoApp(props) {
 
 	const greeting = props.informal ? 'Hallo! Schön, dass du da bist.' : 'Guten Tag! Schön, dass Sie da sind.';
 
+	if (view === 'answer') {
+		return h(
+			'div',
+			{ style: card },
+			h('button', { type: 'button', style: link, onClick: () => go('') }, '‹ Zurück'),
+			answer && h('pre', { style: { margin: '8px 0 0', fontSize: '13px', whiteSpace: 'pre-wrap' } }, JSON.stringify(answer, null, 2))
+		);
+	}
+
 	return h(
 		'div',
 		{ style: card },
@@ -42,12 +63,7 @@ function DemoApp(props) {
 		h('p', { style: { margin: '0 0 8px' } }, `Platz: ${props.slot}, Sprache: ${props.locale}`),
 		props.sessionId != null &&
 			h('p', { style: { margin: '0 0 8px' } }, `Fall ${props.sessionId}, Beratungsstelle ${props.agencyId}`),
-		answer &&
-			h(
-				'pre',
-				{ style: { margin: 0, fontSize: '13px', whiteSpace: 'pre-wrap' } },
-				JSON.stringify(answer, null, 2)
-			),
+		answer && h('button', { type: 'button', style: link, onClick: () => go('answer') }, 'Antwort der API ansehen'),
 		error && h('p', { style: { margin: 0, color: 'var(--m3-error, #b42318)' } }, `API: ${error}`)
 	);
 }

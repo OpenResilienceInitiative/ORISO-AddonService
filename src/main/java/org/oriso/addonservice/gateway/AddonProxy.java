@@ -109,7 +109,7 @@ public class AddonProxy {
       Thread.currentThread().interrupt();
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Add-on request interrupted");
     } catch (IOException e) {
-      log.warn("Add-on {} not reachable at {}: {}", addon.name(), target, e.getMessage());
+      log.warn("Add-on {} not reachable at {}: {}", addon.name(), addon.baseUrl(), e.getMessage());
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Add-on not reachable");
     }
 

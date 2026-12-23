@@ -40,6 +40,21 @@ management:
     health:
       probes:
         enabled: true
+  # OTLP export to SigNoz, off until ORISO-Helm sets the endpoints and flips these flags
+  # (MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED, MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED). An endpoint
+  # property alone, even empty, turns export on, so each side keeps its own flag.
+  tracing:
+    export:
+      otlp:
+        enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    resource-attributes:
+      # Same naming as the other Java services in SigNoz (user-service, tenant-service, ...).
+      service.name: addon-service
 
 addons:
   public-path: /service/addons

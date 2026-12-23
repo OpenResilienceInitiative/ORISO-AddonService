@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.config.SafeErrors;
 import org.oriso.addonservice.token.AddonTokenIssuer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,7 +78,7 @@ public class AddonClient {
               .body(Map.class);
       return body != null && body.get("values") instanceof Map<?, ?> values ? (Map<String, Object>) values : Map.of();
     } catch (RestClientException e) {
-      log.warn("Statistics of {} not available: {}", addon.name(), e.getMessage());
+      log.warn("Statistics of {} not available: {}", addon.name(), SafeErrors.describe(e));
       return Map.of();
     }
   }

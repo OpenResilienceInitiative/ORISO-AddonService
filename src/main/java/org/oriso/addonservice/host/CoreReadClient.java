@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.Map;
+import org.oriso.addonservice.config.SafeErrors;
 import org.oriso.addonservice.token.TechnicalClientToken;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,11 +30,11 @@ public class CoreReadClient {
   private final RestClient http;
   private final TechnicalClientToken technicalToken;
 
-  public CoreReadClient(TechnicalClientToken technicalToken) {
+  public CoreReadClient(TechnicalClientToken technicalToken, RestClient.Builder restClient) {
     var requestFactory =
         new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(TIMEOUT).build());
     requestFactory.setReadTimeout(TIMEOUT);
-    this.http = RestClient.builder().requestFactory(requestFactory).build();
+    this.http = restClient.requestFactory(requestFactory).build();
     this.technicalToken = technicalToken;
   }
 
@@ -64,7 +65,7 @@ public class CoreReadClient {
       log.warn("{}: core service answered {}", what, status);
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, what + ": core service refused");
     } catch (RestClientException | IllegalStateException e) {
-      log.warn("{}: core service not reachable: {}", what, e.getMessage());
+      log.warn("{}: core service not reachable: {}", what, SafeErrors.describe(e));
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, what + ": core service not reachable");
     }
   }

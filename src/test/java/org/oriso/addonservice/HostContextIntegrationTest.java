@@ -34,6 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 class HostContextIntegrationTest {
 
   private static final FakeAddon ADDON = start(() -> new FakeAddon());
+  private static final FakeAddon RECORDS =
+      start(() -> new FakeAddon("records", FakeAddon.MANIFEST.replace("\"events\"", "\"context\": [\"client.profile\"], \"events\"")));
   private static final FakeCore CORE = start(FakeCore::new);
 
   @Autowired MockMvc mvc;
@@ -47,7 +49,7 @@ class HostContextIntegrationTest {
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
-    registry.add("addons.discovery.static-addons", () -> ADDON.baseUrl().toString());
+    registry.add("addons.discovery.static-addons", () -> ADDON.baseUrl() + "," + RECORDS.baseUrl());
     registry.add("addons.user-service.base-url", () -> CORE.baseUrl().toString());
     registry.add("addons.user-service.context-cache-ttl", () -> "0s");
     registry.add("addons.tenant-service.base-url", () -> CORE.baseUrl().toString());
@@ -58,6 +60,7 @@ class HostContextIntegrationTest {
   @AfterAll
   static void stop() {
     ADDON.close();
+    RECORDS.close();
     CORE.close();
   }
 
@@ -99,10 +102,67 @@ class HostContextIntegrationTest {
     CORE.notificationStatus = 201;
     CORE.contextStatus = 200;
     CORE.contextBody = ASKER_CONTEXT;
+    CORE.clientProfileStatus = 200;
+    CORE.clientProfileBody = CLIENT_PROFILE;
   }
 
+  private static final String CLIENT_PROFILE =
+      """
+      { "sessionId": 42, "username": "ratsuchend-42", "displayName": null, "consultingType": 1,
+        "topic": { "id": 7, "name": "Alkohol" }, "postcode": null, "age": "3", "state": "10" }
+      """;
+
   private String token(Caller caller, Long agencyId, Long sessionId, String askerId) {
-    return "Bearer " + issuer.issue("demo", caller, agencyId, sessionId, askerId);
+    return token("demo", caller, agencyId, sessionId, askerId);
+  }
+
+  private String token(String addon, Caller caller, Long agencyId, Long sessionId, String askerId) {
+    return "Bearer " + issuer.issue(addon, caller, agencyId, sessionId, askerId);
+  }
+
+  @Test
+  void passesTheClientProfileOfTheCaseToAnAddonThatAsksForIt() throws Exception {
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, 42L, "asker-7")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.userId").value("asker-7"))
+        .andExpect(jsonPath("$.sessions.length()").value(3))
+        .andExpect(jsonPath("$.clientProfile.sessionId").value(42))
+        .andExpect(jsonPath("$.clientProfile.username").value("ratsuchend-42"))
+        .andExpect(jsonPath("$.clientProfile.topic.name").value("Alkohol"))
+        .andExpect(jsonPath("$.clientProfile.age").value("3"))
+        .andExpect(jsonPath("$.clientProfile.state").value("10"));
+    assertThat(CORE.lastClientProfileRequest.get("uri"))
+        .isEqualTo("/users/addon-context/client-profile?userId=asker-7&sessionId=42&tenantId=1");
+    assertThat(CORE.lastClientProfileRequest.get("authorization")).isEqualTo("Bearer service-token");
+  }
+
+  @Test
+  void passesNoClientProfileWithoutOptInOrOutsideACounsellorsCase() throws Exception {
+    int before = CORE.clientProfileRequests.get();
+    mvc.perform(get("/addons/host/context").header("Authorization", token(CONSULTANT, 10L, 42L, "asker-7")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    mvc.perform(get("/addons/host/context?subject=self").header("Authorization", token("records", CONSULTANT, 10L, 42L, "asker-7")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, null, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", ASKER, 10L, 42L, null)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    assertThat(CORE.clientProfileRequests.get()).isEqualTo(before);
+  }
+
+  @Test
+  void answersTheContextWithoutProfileWhenUserServiceHasNone() throws Exception {
+    for (int status : new int[] {404, 500}) {
+      CORE.clientProfileStatus = status;
+      mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, 42L, "asker-7")))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.sessions.length()").value(3))
+          .andExpect(jsonPath("$.clientProfile").doesNotExist());
+    }
   }
 
   @Test
