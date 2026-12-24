@@ -144,7 +144,8 @@ session in the token, that session; one notification each, without the caller. A
 
 **`GET /host/gates`** and **`GET /host/context`** read the TenantService
 (`/tenantadmin/{id}/dpa/gate`) and UserService (`/users/addon-context`) with the technical client
-token and cache the answers briefly (`addons.tenant-service.cache-ttl`, `addons.user-service.context-cache-ttl`).
+token and cache the answers briefly (`addons.tenant-service.cache-ttl`, `addons.user-service.context-cache-ttl`;
+expired contexts and client profiles are dropped every `addons.context-cache-eviction-ms`, default 30000).
 
 **Client profile in `GET /host/context`**: an add-on that lists `client.profile` in the manifest's
 `context` gets `clientProfile` when the token is a counsellor's with a session and client (the
