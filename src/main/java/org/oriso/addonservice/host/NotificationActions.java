@@ -49,7 +49,7 @@ public final class NotificationActions {
         problems.add(field + " is empty");
         continue;
       }
-      problems.addAll(LocalizedText.problems(field + ".label", action.label(), MAX_LABEL_LENGTH));
+      problems.addAll(LocalizedText.notificationProblems(field + ".label", action.label(), MAX_LABEL_LENGTH, false));
       Target target = action.target();
       if (target == null) {
         problems.add(field + ".target is required");

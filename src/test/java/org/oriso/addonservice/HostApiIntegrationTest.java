@@ -41,7 +41,11 @@ import tools.jackson.databind.json.JsonMapper;
 @ActiveProfiles("test")
 class HostApiIntegrationTest {
 
-  private static final FakeAddon ADDON = start(() -> new FakeAddon());
+  private static final String ADMIN_APP =
+      """
+      { "id": "admin", "title": { "de": "Demo" }, "slots": ["admin.page"] }
+      """;
+  private static final FakeAddon ADDON = start(() -> new FakeAddon("demo", FakeAddon.MANIFEST.replace("\"apps\": [", "\"apps\": [ " + ADMIN_APP + ",")));
   private static final FakeCore CORE = start(FakeCore::new);
 
   @Autowired MockMvc mvc;
@@ -250,6 +254,40 @@ class HostApiIntegrationTest {
                 withoutSession,
                 withActions(notification("self", "client-page", "asker.navigation"), sessionAction)))
         .andExpect(status().isBadRequest());
+    assertThat(CORE.lastNotification).isEmpty();
+  }
+
+  @Test
+  void refusesTextsUserServiceWouldRefuseAndNamesTheField() throws Exception {
+    String token = hostToken(CONSULTANT, null, 42L, "asker-7");
+    String base = notification("self", "case-panel", "consultant.session");
+    var refused =
+        Map.of(
+            withActions(base, DOCUMENT_ACTIONS.replace("Ja, dokumentieren", "Termin < 1 Woche")), "actions[0].label.de must be plain text",
+            withActions(base, DOCUMENT_ACTIONS.replace("\"en\"", "\"gsw\"")), "actions[0].label has an invalid locale 'gsw'",
+            base.replace("Neues Tool", "Neues\\nTool"), "title.de must be plain text",
+            base.replace("Ihre Beraterin", "<b>Ihre</b> Beraterin"), "text.de must be plain text");
+    for (var entry : refused.entrySet()) {
+      var result = mvc.perform(hostPost("/addons/host/notifications", token, entry.getKey())).andExpect(status().isBadRequest()).andReturn();
+      assertThat(result.getResolvedException()).hasMessageContaining(entry.getValue());
+    }
+    assertThat(CORE.lastNotification).isEmpty();
+
+    mvc.perform(hostPost("/addons/host/notifications", token, base.replace("Ihre Beraterin", "Ihre\\nBeraterin")))
+        .andExpect(status().isAccepted());
+  }
+
+  @Test
+  void refusesAdminSlotsBecauseUserServiceNotifiesOnlyClientsAndCounsellors() throws Exception {
+    var counsellorAndAdmin = new Caller("consultant-1", "jane", Set.of("consultant", "agency-admin"), 1L, "keycloak-token");
+    String token = hostToken(counsellorAndAdmin, null, 42L, "asker-7");
+    String adminAction = "[ { \"label\": { \"de\": \"Ja\" }, \"target\": { \"appId\": \"admin\", \"slot\": \"admin.page\" } } ]";
+    for (String body :
+        List.of(
+            notification("self", "admin", "admin.page"),
+            withActions(notification("self", "case-panel", "consultant.session"), adminAction))) {
+      mvc.perform(hostPost("/addons/host/notifications", token, body)).andExpect(status().isBadRequest());
+    }
     assertThat(CORE.lastNotification).isEmpty();
   }
 
