@@ -76,8 +76,8 @@ public class NotificationService {
         && !COUNSELLORS.equals(request.recipient())) {
       problems.add("recipient must be 'self', 'asker' or 'counsellors'");
     }
-    problems.addAll(LocalizedText.problems("title", request.title(), 120));
-    problems.addAll(LocalizedText.problems("text", request.text(), 500));
+    problems.addAll(LocalizedText.notificationProblems("title", request.title(), 120, false));
+    problems.addAll(LocalizedText.notificationProblems("text", request.text(), 500, true));
     if (request.appId() == null || request.appId().isBlank()) {
       problems.add("appId is required");
     }
@@ -98,7 +98,7 @@ public class NotificationService {
       return sendToCounsellors(addon, token, request, app, slot, tenantId);
     }
     String recipientId = recipient(token, request.recipient());
-    List<String> recipientRoles = ASKER.equals(request.recipient()) ? List.of(Role.ASKER) : token.roles();
+    List<String> recipientRoles = ASKER.equals(request.recipient()) ? List.of(Role.ASKER) : feedRoles(token);
     if (!Slot.fromId(slot).map(s -> s.isVisibleTo(recipientRoles)).orElse(false)) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The recipient cannot open slot '" + slot + "'");
     }
@@ -181,6 +181,11 @@ public class NotificationService {
     if (!actions.isEmpty()) {
       payload.put("actions", actions);
     }
+  }
+
+  /** UserService notifies clients and counsellors only, so admin slots cannot be a target. */
+  private static List<String> feedRoles(HostToken token) {
+    return token.roles().stream().filter(List.of(Role.ASKER, Role.CONSULTANT)::contains).toList();
   }
 
   private static String recipient(HostToken token, String recipient) {

@@ -6,11 +6,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.oriso.addonservice.discovery.AddonDiscovery;
+import org.oriso.addonservice.host.ContextService;
 import org.oriso.addonservice.security.AgencyMembership;
 import org.oriso.addonservice.security.Caller;
 import org.oriso.addonservice.security.SessionAccess;
@@ -24,6 +27,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,6 +47,7 @@ class HostContextIntegrationTest {
   @Autowired AddonTokenIssuer issuer;
   @Autowired TechnicalClientToken technicalToken;
   @Autowired JsonMapper json;
+  @Autowired ContextService context;
   @Autowired org.oriso.addonservice.enablement.EnablementService enablement;
   @MockitoBean AgencyMembership membership;
   @MockitoBean SessionAccess sessions;
@@ -52,6 +57,7 @@ class HostContextIntegrationTest {
     registry.add("addons.discovery.static-addons", () -> ADDON.baseUrl() + "," + RECORDS.baseUrl());
     registry.add("addons.user-service.base-url", () -> CORE.baseUrl().toString());
     registry.add("addons.user-service.context-cache-ttl", () -> "0s");
+    registry.add("addons.context-cache-eviction-ms", () -> "50");
     registry.add("addons.tenant-service.base-url", () -> CORE.baseUrl().toString());
     registry.add("addons.technical-client.token-url", () -> CORE.baseUrl() + "/token");
     registry.add("addons.technical-client.client-secret", () -> "secret");
@@ -163,6 +169,20 @@ class HostContextIntegrationTest {
           .andExpect(jsonPath("$.sessions.length()").value(3))
           .andExpect(jsonPath("$.clientProfile").doesNotExist());
     }
+  }
+
+  @Test
+  void expiredClientProfilesDoNotStayInMemory() throws Exception {
+    mvc.perform(get("/addons/host/context").header("Authorization", token("records", CONSULTANT, 10L, 42L, "asker-7")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clientProfile.username").value("ratsuchend-42"));
+
+    var cache = (Map<?, ?>) ReflectionTestUtils.getField(context, "cache");
+    long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+    while (!cache.isEmpty() && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertThat(cache).isEmpty();
   }
 
   @Test

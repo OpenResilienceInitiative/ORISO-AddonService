@@ -16,6 +16,7 @@ import org.oriso.addonservice.security.Role;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -109,6 +110,13 @@ public class ContextService {
     }
     cache.put(key, new Cached(profile, now.plus(properties.contextCacheTtl())));
     return profile;
+  }
+
+  /** Drops expired answers: personal data stays in memory only shortly beyond its cache time. */
+  @Scheduled(fixedDelayString = "${addons.context-cache-eviction-ms:30000}")
+  void evictExpired() {
+    Instant now = clock.instant();
+    cache.values().removeIf(cached -> !now.isBefore(cached.until()));
   }
 
   /** The counsellors of a client, for notifications: id and the session they counsel the client in. */

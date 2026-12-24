@@ -35,11 +35,11 @@ The add-on token is the short-lived RS256 token the AddonService issues per requ
 ```
 
 - `recipient`: `"self"` (the token's `sub`) or `"asker"` (the token's `askerId`, only present when a counsellor acts in a session they may access). Nothing else in v1, so an add-on can never address arbitrary users.
-- `title`, `text`: per locale; `de` is required, the core falls back to `de`. Plain text, max 120 / 500 characters.
+- `title`, `text`: per locale; `de` is required, the core falls back to `de`. Plain text, max 120 / 500 characters: no `<` or `>`, no control characters, and line breaks only in `text`. At most 10 locales, keys match `^[a-z]{2}([_-][A-Za-z0-9]{2,8})?$`.
 - `important`: the only delivery hint. The core decides channels from the recipient's own notification preferences.
-- `appId`, `target.slot`: where a click leads. `target.slot` must be one of the app's slots that the recipient can open (`asker` counts as role `user`). The AddonService adds `addon` (its name) and, for the session slots (`consultant.session`, `consultant.session-menu`, `consultant.asker-profile`, `asker.session-menu`), the `sessionId` from the token (400 if the token has none).
+- `appId`, `target.slot`: where a click leads. `target.slot` must be one of the app's slots that the recipient can open (`asker` counts as role `user`; never `admin.page`, since only clients and counsellors have a feed). The AddonService adds `addon` (its name) and, for the session slots (`consultant.session`, `consultant.session-menu`, `consultant.asker-profile`, `asker.session-menu`), the `sessionId` from the token (400 if the token has none).
 - `actions` (optional, at most 2): buttons that replace the default button of the notification; the first is shown as primary, the second as secondary. Without actions the web app shows one button labelled with the app's title.
-  - `label`: plain text per locale, `de` required, max 40 characters.
+  - `label`: plain text per locale, `de` required, max 40 characters, same rules as `title`.
   - `target.appId`, `target.slot`: an app of the add-on and one of its slots, with the same rules as `appId` and `target.slot` above. If any action leads to a session slot, the token needs a `sessionId`, which is passed on for the whole notification.
   - `target.params` (optional): at most 5 entries; keys match `^[a-z][a-zA-Z0-9]{0,31}$`, values are strings matching `^[A-Za-z0-9._:-]{1,64}$`. The web app passes them to the target app when the recipient clicks (see below). **Params are stored in the recipient's notification feed in plain text: send ids only, never personal data.**
   - A click only navigates; the core makes no API call for it. The add-on must treat params as untrusted input (the recipient can edit the URL), check that the referenced object exists and belongs to the case, and tolerate the same params arriving twice.
