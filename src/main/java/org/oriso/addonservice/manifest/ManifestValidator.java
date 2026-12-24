@@ -55,7 +55,7 @@ public final class ManifestValidator {
       problems.add("readme must be an https URL on " + String.join(", ", readmeHosts));
     }
     for (var context : manifest.context()) {
-      if (!AddonManifest.KNOWN_CONTEXT.contains(context)) {
+      if (context == null || !AddonManifest.KNOWN_CONTEXT.contains(context)) {
         problems.add("context '" + context + "' is unknown, known: " + String.join(", ", AddonManifest.KNOWN_CONTEXT));
       }
     }

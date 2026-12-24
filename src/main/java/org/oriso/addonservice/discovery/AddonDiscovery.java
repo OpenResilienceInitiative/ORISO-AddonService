@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.oriso.addonservice.config.AddonProperties;
+import org.oriso.addonservice.config.SafeErrors;
 import org.oriso.addonservice.manifest.AddonManifest;
 import org.oriso.addonservice.manifest.ManifestValidator;
 import org.oriso.addonservice.registry.AddonRegistry;
@@ -54,7 +55,12 @@ public class AddonDiscovery {
   public void refresh() {
     Map<String, RegisteredAddon> found = new LinkedHashMap<>();
     for (URI baseUrl : candidates()) {
-      register(baseUrl, found);
+      try {
+        register(baseUrl, found);
+      } catch (RuntimeException e) {
+        // One bad manifest must never keep the other add-ons out of the registry.
+        log.warn("Ignoring add-on at {}: its manifest cannot be checked: {}", baseUrl, SafeErrors.describe(e));
+      }
     }
     registry.replaceAll(found);
   }

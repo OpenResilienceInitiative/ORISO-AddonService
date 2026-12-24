@@ -43,6 +43,8 @@ class ManifestValidatorTest {
     assertThat(known.wantsClientProfile()).isTrue();
     assertThat(base.wantsClientProfile()).isFalse();
     assertThat(ManifestValidator.problems(unknown)).containsExactly("context 'client.email' is unknown, known: client.profile");
+    assertThat(ManifestValidator.problems(withContext(base, Arrays.asList("client.profile", null))))
+        .containsExactly("context 'null' is unknown, known: client.profile");
   }
 
   private static AddonManifest withContext(AddonManifest m, List<String> context) {
